@@ -12,7 +12,7 @@ import Icon from 'react-native-vector-icons/Feather';
 import ScreenHeader from '../components/common/ScreenHeader';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
-import { DEFAULT_GAME_RULES } from '../constants/defaultRules';
+import { useSettings } from '../context/SettingsContext';
 
 const PREMIUM_BADGES = [
   { label: 'DL', bg: COLORS.dl, textColor: COLORS.textPrimary },
@@ -22,8 +22,8 @@ const PREMIUM_BADGES = [
 ];
 
 const HowToPlayScreen = ({ navigation }) => {
-  // Read dynamically from rules config so custom points reflect automatically
-  const activeRules = DEFAULT_GAME_RULES;
+  const { rules: activeRules } = useSettings();
+
   const getTilePoints = (letter) => {
     const found = activeRules.tiles.find((t) => t.letter === letter);
     return found ? found.points : 0;

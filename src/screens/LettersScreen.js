@@ -10,14 +10,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/common/ScreenHeader';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
-import {
-  DEFAULT_GAME_RULES,
-  getTotalTilesCount,
-} from '../constants/defaultRules';
+import { useSettings } from '../context/SettingsContext';
+import { getTotalTilesCount } from '../constants/defaultRules';
 
 const LettersScreen = ({ navigation }) => {
-  // Dynamically driven by active rules so future Settings edits update this screen automatically
-  const activeRules = DEFAULT_GAME_RULES;
+  const { rules: activeRules } = useSettings();
+
   const totalTiles = getTotalTilesCount(activeRules.tiles);
   const letterCount = activeRules.tiles.filter((t) => t.letter !== 'BLANK').length;
   const blankEntry = activeRules.tiles.find((t) => t.letter === 'BLANK');

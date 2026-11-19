@@ -1,0 +1,606 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  StatusBar,
+  ActivityIndicator,
+  Vibration,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/Feather';
+import ScoreHeader from '../components/game/ScoreHeader';
+import ScrabbleBoard from '../components/game/ScrabbleBoard';
+import TileRack from '../components/game/TileRack';
+import WordPreviewBar from '../components/game/WordPreviewBar';
+import PassTurnModal from '../components/modals/PassTurnModal';
+import PauseGameModal from '../components/modals/PauseGameModal';
+import BlankTileModal from '../components/modals/BlankTileModal';
+import { COLORS } from '../theme/colors';
+import { SPACING } from '../theme/typography';
+import { useSettings } from '../context/SettingsContext';
+import { getMatchById, saveMatch } from '../database/gamesRepository';
+import {
+  analyzeBoardMove,
+  validateTurnSubmission,
+} from '../engine/wordValidator';
+import { calculateTurnScore } from '../engine/scoreCalculator';
+import { drawTilesFromBag, shuffleArray } from '../engine/bagManager';
+
+const GameScreen = ({ route, navigation }) => {
+  const { gameId } = route.params;
+  const { preferences } = useSettings();
+
+  const [match, setMatch] = useState(null);
+  const [selectedTileId, setSelectedTileId] = useState(null);
+  const [pendingPlacements, setPendingPlacements] = useState([]);
+  const [blankTargetCoord, setBlankTargetCoord] = useState(null);
+
+  const [showPassModal, setShowPassModal] = useState(false);
+  const [showPauseModal, setShowPauseModal] = useState(false);
+  const [feedbackBanner, setFeedbackBanner] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const turnStartRef = useRef(Date.now());
+
+  useEffect(() => {
+    let isMounted = true;
+    const load = async () => {
+      const data = await getMatchById(gameId);
+      if (isMounted && data) {
+        setMatch(data);
+        turnStartRef.current = Date.now();
+      }
+    };
+    load();
+    return () => {
+      isMounted = false;
+    };
+  }, [gameId]);
+
+  const triggerHaptic = () => {
+    if (preferences.vibrationEnabled) {
+      Vibration.vibrate(25);
+    }
+  };
+
+  const showToast = (title, message) => {
+    setFeedbackBanner({ title, message });
+    setTimeout(() => {
+      setFeedbackBanner(null);
+    }, 3200);
+  };
+
+  // Live Word Preview calculation
+  const livePreview = useMemo(() => {
+    if (!match || pendingPlacements.length === 0) {
+      return { word: '', points: 0 };
+    }
+    const analysis = analyzeBoardMove(
+      match.board,
+      pendingPlacements,
+      match.rulesSnapshot
+    );
+    if (!analysis.isValidGeometry || analysis.formedWords.length === 0) {
+      return { word: '', points: 0 };
+    }
+    const scored = calculateTurnScore(
+      analysis.formedWords,
+      pendingPlacements.length,
+      match.rulesSnapshot
+    );
+    return {
+      word: scored.primaryWord,
+      points: scored.totalPoints,
+    };
+  }, [match, pendingPlacements]);
+
+  if (!match) {
+    return (
+      <SafeAreaView style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+      </SafeAreaView>
+    );
+  }
+
+  const activePlayer = match.players[match.currentTurnIndex];
+  const rules = match.rulesSnapshot;
+  const placedTileIds = pendingPlacements.map((p) => p.tile.id);
+
+  // Select or deselect a tile from the rack
+  const handleSelectRackTile = (tile) => {
+    triggerHaptic();
+    setFeedbackBanner(null);
+    setSelectedTileId((prev) => (prev === tile.id ? null : tile.id));
+  };
+
+  // Place selected tile on an empty board square, or recall a pending board tile
+  const handleBoardCellPress = (row, col, isPending) => {
+    setFeedbackBanner(null);
+
+    if (isPending) {
+      triggerHaptic();
+      setPendingPlacements((prev) =>
+        prev.filter((p) => !(p.row === row && p.col === col))
+      );
+      return;
+    }
+
+    if (match.board[row][col] !== null || !selectedTileId) {
+      return;
+    }
+
+    const tileObj = activePlayer.rack.find((t) => t.id === selectedTileId);
+    if (!tileObj) return;
+
+    if (tileObj.isBlank) {
+      setBlankTargetCoord({ row, col, tile: tileObj });
+      return;
+    }
+
+    triggerHaptic();
+    setPendingPlacements((prev) => [
+      ...prev,
+      { row, col, tile: tileObj },
+    ]);
+    setSelectedTileId(null);
+  };
+
+  const handleAssignBlankLetter = (chosenLetter) => {
+    if (!blankTargetCoord) return;
+    triggerHaptic();
+    const assignedTile = {
+      ...blankTargetCoord.tile,
+      letter: chosenLetter,
+    };
+    setPendingPlacements((prev) => [
+      ...prev,
+      {
+        row: blankTargetCoord.row,
+        col: blankTargetCoord.col,
+        tile: assignedTile,
+      },
+    ]);
+    setSelectedTileId(null);
+    setBlankTargetCoord(null);
+  };
+
+  // Shuffle unplaced tiles in current player's rack (Slide 7)
+  const handleShuffleRack = () => {
+    triggerHaptic();
+    const updatedPlayers = [...match.players];
+    updatedPlayers[match.currentTurnIndex] = {
+      ...activePlayer,
+      rack: shuffleArray(activePlayer.rack),
+    };
+    setMatch({ ...match, players: updatedPlayers });
+  };
+
+  // Undo last placed tile on the board
+  const handleUndoMove = () => {
+    if (pendingPlacements.length === 0) return;
+    triggerHaptic();
+    setFeedbackBanner(null);
+    setPendingPlacements((prev) => prev.slice(0, -1));
+  };
+
+  // Advance turn & persist state to SQLite
+  const advanceTurnAndSave = async ({
+    nextBoard,
+    nextBag,
+    updatedPlayers,
+    addedWordsCount = 0,
+    consecutivePasses = 0,
+    forceComplete = false,
+  }) => {
+    const elapsedTurnSeconds = Math.max(
+      1,
+      Math.round((Date.now() - turnStartRef.current) / 1000)
+    );
+    const nextTotalTurns = match.totalTurns + 1;
+    const nextWordsPlayed = match.wordsPlayed + addedWordsCount;
+    const nextDuration = match.durationSeconds + elapsedTurnSeconds;
+
+    const nextTurnIndex = (match.currentTurnIndex + 1) % match.playerCount;
+    const nextRound =
+      nextTurnIndex === 0 ? match.currentRound + 1 : match.currentRound;
+
+    const currentPlayerOutOfTiles =
+      updatedPlayers[match.currentTurnIndex].rack.length === 0 &&
+      nextBag.length === 0;
+    const allPlayersPassedTwice = consecutivePasses >= match.playerCount * 2;
+    const isGameOver =
+      forceComplete || currentPlayerOutOfTiles || allPlayersPassedTwice;
+
+    const updatedMatch = {
+      ...match,
+      status: isGameOver ? 'completed' : 'in_progress',
+      currentRound: nextRound,
+      currentTurnIndex: nextTurnIndex,
+      durationSeconds: nextDuration,
+      totalTurns: nextTotalTurns,
+      wordsPlayed: nextWordsPlayed,
+      consecutivePasses,
+      board: nextBoard,
+      bag: nextBag,
+      players: updatedPlayers,
+    };
+
+    await saveMatch(updatedMatch);
+    setPendingPlacements([]);
+    setSelectedTileId(null);
+
+    if (isGameOver) {
+      navigation.replace('Results', { gameId: match.id });
+    } else {
+      navigation.replace('PassDevice', { gameId: match.id });
+    }
+  };
+
+  // Submit Word (Slide 4 & 5)
+  const handleSubmitWord = async () => {
+    if (isSubmitting) return;
+    if (pendingPlacements.length === 0) {
+      showToast('No tiles placed', 'Tap a tile in your rack, then tap a board square.');
+      return;
+    }
+
+    setIsSubmitting(true);
+    const validation = await validateTurnSubmission(
+      match.board,
+      pendingPlacements,
+      rules,
+      match.level
+    );
+
+    if (!validation.isValid) {
+      setIsSubmitting(false);
+      triggerHaptic();
+      showToast(validation.errorTitle, validation.errorMessage);
+      return;
+    }
+
+    const turnScoring = calculateTurnScore(
+      validation.formedWords,
+      pendingPlacements.length,
+      rules
+    );
+
+    // Lock tiles onto board
+    const nextBoard = match.board.map((row) => [...row]);
+    pendingPlacements.forEach(({ row, col, tile }) => {
+      nextBoard[row][col] = { ...tile, isNew: false };
+    });
+
+    // Refill player's rack from bag
+    const remainingRack = activePlayer.rack.filter(
+      (t) => !placedTileIds.includes(t.id)
+    );
+    const neededCount = Math.max(0, (rules.rackSize || 7) - remainingRack.length);
+    const { drawn, remainingBag } = drawTilesFromBag(match.bag, neededCount);
+
+    const prevBest = activePlayer.highestWord;
+    const candidateBest = turnScoring.bestWordEntry;
+    const nextHighestWord =
+      !prevBest || (candidateBest && candidateBest.points > prevBest.points)
+        ? {
+            word: candidateBest.word,
+            points: candidateBest.points,
+            turn: match.totalTurns + 1,
+          }
+        : prevBest;
+
+    const updatedPlayers = [...match.players];
+    updatedPlayers[match.currentTurnIndex] = {
+      ...activePlayer,
+      score: activePlayer.score + turnScoring.totalPoints,
+      wordsCount: (activePlayer.wordsCount || 0) + validation.formedWords.length,
+      highestWord: nextHighestWord,
+      rack: [...remainingRack, ...drawn],
+    };
+
+    triggerHaptic();
+    setIsSubmitting(false);
+
+    await advanceTurnAndSave({
+      nextBoard,
+      nextBag: remainingBag,
+      updatedPlayers,
+      addedWordsCount: validation.formedWords.length,
+      consecutivePasses: 0,
+    });
+  };
+
+  // Confirm Pass Turn (Slide 8)
+  const handleConfirmPassTurn = async () => {
+    setShowPassModal(false);
+    triggerHaptic();
+    await advanceTurnAndSave({
+      nextBoard: match.board,
+      nextBag: match.bag,
+      updatedPlayers: match.players,
+      addedWordsCount: 0,
+      consecutivePasses: (match.consecutivePasses || 0) + 1,
+    });
+  };
+
+  // Confirm Pause Game (Slide 9)
+  const handleConfirmPauseGame = async () => {
+    setShowPauseModal(false);
+    const elapsed = Math.max(
+      1,
+      Math.round((Date.now() - turnStartRef.current) / 1000)
+    );
+    await saveMatch({
+      ...match,
+      status: 'in_progress',
+      durationSeconds: match.durationSeconds + elapsed,
+    });
+    navigation.navigate('MainTabs', { screen: 'Home' });
+  };
+
+  // Open Exchange Tiles Screen (Slide 6)
+  const handleOpenExchange = () => {
+    const minBag = rules.allowExchangeMinBag || 7;
+    if (match.bag.length < minBag) {
+      showToast(
+        'Cannot exchange tiles',
+        `At least ${minBag} tiles must remain in the bag to exchange.`
+      );
+      return;
+    }
+    setPendingPlacements([]);
+    setSelectedTileId(null);
+    navigation.navigate('ExchangeTiles', { gameId: match.id });
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+
+      {/* Top Score Header */}
+      <ScoreHeader
+        level={match.level}
+        bagCount={match.bag.length}
+        players={match.players}
+        currentTurnIndex={match.currentTurnIndex}
+        totalTurns={match.totalTurns}
+        onBackPress={() => setShowPauseModal(true)}
+        onSettingsPress={() =>
+          navigation.navigate('InGameSettings', { gameId: match.id })
+        }
+      />
+
+      {/* Validation Error Banner (matches Design System Toast) */}
+      {feedbackBanner && (
+        <View style={styles.errorToast}>
+          <Icon name="alert-circle" size={16} color={COLORS.danger} />
+          <View style={styles.toastTextWrap}>
+            <Text style={styles.toastTitle}>{feedbackBanner.title}</Text>
+            <Text style={styles.toastSub}>{feedbackBanner.message}</Text>
+          </View>
+        </View>
+      )}
+
+      {/* 15x15 Interactive Scrabble Board */}
+      <View style={styles.boardSection}>
+        <ScrabbleBoard
+          board={match.board}
+          pendingPlacements={pendingPlacements}
+          onCellPress={handleBoardCellPress}
+        />
+      </View>
+
+      {/* Player's 7-Tile Rack */}
+      <TileRack
+        rack={activePlayer.rack}
+        placedTileIds={placedTileIds}
+        selectedTileId={selectedTileId}
+        rackSize={rules.rackSize || 7}
+        onSelectTile={handleSelectRackTile}
+      />
+
+      {/* Live Word Preview Bar (visible when tiles are placed on board) */}
+      <WordPreviewBar
+        word={livePreview.word}
+        points={livePreview.points}
+      />
+
+      {/* Bottom Controls */}
+      <View style={styles.controlsArea}>
+        {/* Primary Submit Word Button */}
+        <TouchableOpacity
+          style={styles.submitBtn}
+          activeOpacity={0.85}
+          onPress={handleSubmitWord}
+        >
+          <Icon name="send" size={16} color={COLORS.white} />
+          <Text style={styles.submitBtnText}>
+            {isSubmitting ? 'Checking...' : 'Submit Word'}
+          </Text>
+        </TouchableOpacity>
+
+        {/* 5 Utility Actions */}
+        <View style={styles.actionsRow}>
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={handleOpenExchange}
+          >
+            <Icon name="repeat" size={17} color={COLORS.primary} />
+            <Text style={styles.actionLabel}>Exchange Tiles</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={handleShuffleRack}
+          >
+            <Icon name="shuffle" size={17} color={COLORS.primary} />
+            <Text style={styles.actionLabel}>Shuffle</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={() => setShowPassModal(true)}
+          >
+            <Icon name="skip-forward" size={17} color={COLORS.primary} />
+            <Text style={styles.actionLabel}>Pass Turn</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={handleUndoMove}
+          >
+            <Icon
+              name="corner-up-left"
+              size={17}
+              color={
+                pendingPlacements.length > 0
+                  ? COLORS.primary
+                  : COLORS.textMuted
+              }
+            />
+            <Text style={styles.actionLabel}>Undo Move</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionItem}
+            onPress={() => setShowPauseModal(true)}
+          >
+            <Icon name="pause" size={17} color={COLORS.primary} />
+            <Text style={styles.actionLabel}>Pause</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Hide Tiles · Pass Device */}
+        <TouchableOpacity
+          style={styles.hidePassBtn}
+          activeOpacity={0.8}
+          onPress={() =>
+            navigation.replace('PassDevice', { gameId: match.id })
+          }
+        >
+          <Text style={styles.hidePassBtnText}>
+            Hide Tiles · Pass Device
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Modals */}
+      <PassTurnModal
+        visible={showPassModal}
+        onConfirmPass={handleConfirmPassTurn}
+        onCancel={() => setShowPassModal(false)}
+      />
+
+      <PauseGameModal
+        visible={showPauseModal}
+        onConfirmPause={handleConfirmPauseGame}
+        onCancel={() => setShowPauseModal(false)}
+      />
+
+      <BlankTileModal
+        visible={Boolean(blankTargetCoord)}
+        onSelectLetter={handleAssignBlankLetter}
+        onCancel={() => setBlankTargetCoord(null)}
+      />
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    justifyContent: 'space-between',
+  },
+  errorToast: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: 4,
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#F5C2BC',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  toastTextWrap: {
+    flex: 1,
+  },
+  toastTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.danger,
+  },
+  toastSub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+  },
+  boardSection: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  controlsArea: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.sm,
+    gap: 10,
+  },
+  submitBtn: {
+    backgroundColor: COLORS.primary,
+    height: 48,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  submitBtnText: {
+    color: COLORS.white,
+    fontSize: 15.5,
+    fontWeight: '700',
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 2,
+  },
+  actionItem: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    flex: 1,
+  },
+  actionLabel: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    textAlign: 'center',
+  },
+  hidePassBtn: {
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hidePassBtnText: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+});
+
+export default GameScreen;

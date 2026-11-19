@@ -1,0 +1,64 @@
+import SQLite from 'react-native-sqlite-storage';
+
+SQLite.enablePromise(true);
+
+let dbInstance = null;
+
+export const getDBConnection = async () => {
+  if (dbInstance) {
+    return dbInstance;
+  }
+  dbInstance = await SQLite.openDatabase({
+    name: 'scrabble_pass_play.db',
+    location: 'default',
+  });
+  await initDatabase(dbInstance);
+  return dbInstance;
+};
+
+const initDatabase = async (db) => {
+  await db.executeSql(`
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+
+  await db.executeSql(`
+    CREATE TABLE IF NOT EXISTS games (
+      id TEXT PRIMARY KEY,
+      status TEXT NOT NULL, -- 'in_progress' | 'completed'
+      level INTEGER NOT NULL,
+      player_count INTEGER NOT NULL,
+      current_round INTEGER NOT NULL,
+      current_turn_index INTEGER NOT NULL,
+      time_limit_minutes INTEGER NOT NULL,
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      total_turns INTEGER NOT NULL DEFAULT 0,
+      words_played INTEGER NOT NULL DEFAULT 0,
+      board_json TEXT NOT NULL,
+      bag_json TEXT NOT NULL,
+      players_json TEXT NOT NULL,
+      rules_snapshot_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `);
+
+  await db.executeSql(`
+    CREATE TABLE IF NOT EXISTS level_dictionaries (
+      level INTEGER NOT NULL,
+      word TEXT NOT NULL,
+      PRIMARY KEY (level, word)
+    );
+  `);
+
+  await db.executeSql(`
+    CREATE TABLE IF NOT EXISTS dictionary_meta (
+      level INTEGER PRIMARY KEY,
+      file_name TEXT NOT NULL,
+      word_count INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `);
+};

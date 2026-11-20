@@ -21,7 +21,7 @@ import {
   getDictionaryMetaForLevel,
 } from '../database/dictionaryRepository';
 import { clearAllMatches } from '../database/gamesRepository';
-
+import {getTotalTilesCount} from '../constants/defaultRules'
 const SettingsScreen = ({navigation}) => {
   const { rules, preferences, updatePreferences } = useSettings();
   const levels = rules.levels || [1, 2, 3, 4, 5, 6, 7, 8];
@@ -57,7 +57,9 @@ const SettingsScreen = ({navigation}) => {
       });
       if (!file || !file.uri) return;
 
-      const content = await RNFS.readFile(file.uri, 'utf8');
+      const response = await fetch(file.uri);
+      const content = await response.text();
+
       const result = await importLevelDictionary(
         selectedLevel,
         file.name || `level_${selectedLevel}.txt`,
@@ -76,7 +78,7 @@ const SettingsScreen = ({navigation}) => {
       if (err?.code !== 'DOCUMENT_PICKER_CANCELED') {
         Alert.alert(
           'Import Error',
-          'Could not read the selected .txt dictionary file.'
+          `Could not read file: ${err?.message || 'Unknown error'}`
         );
       }
     }

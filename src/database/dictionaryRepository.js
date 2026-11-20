@@ -11,17 +11,25 @@ export const importLevelDictionary = async (level, fileName, rawTextContent) => 
     )
   );
 
-  await db.transaction(async (tx) => {
-    await tx.executeSql('DELETE FROM level_dictionaries WHERE level = ?;', [
-      level,
-    ]);
-    for (let i = 0; i < words.length; i += 1) {
-      await tx.executeSql(
-        'INSERT INTO level_dictionaries (level, word) VALUES (?, ?);',
-        [level, words[i]]
+  const BATCH_SIZE = 450;
+
+  await db.transaction((tx) => {
+    tx.executeSql('DELETE FROM level_dictionaries WHERE level = ?;', [level]);
+
+    for (let i = 0; i < words.length; i += BATCH_SIZE) {
+      const chunk = words.slice(i, i + BATCH_SIZE);
+      const placeholders = chunk.map(() => '(?, ?)').join(', ');
+      const params = [];
+      chunk.forEach((word) => {
+        params.push(level, word);
+      });
+      tx.executeSql(
+        `INSERT INTO level_dictionaries (level, word) VALUES ${placeholders};`,
+        params
       );
     }
-    await tx.executeSql(
+
+    tx.executeSql(
       'INSERT OR REPLACE INTO dictionary_meta (level, file_name, word_count, updated_at) VALUES (?, ?, ?, ?);',
       [level, fileName, words.length, Date.now()]
     );

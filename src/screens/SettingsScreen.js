@@ -22,7 +22,7 @@ import {
 } from '../database/dictionaryRepository';
 import { clearAllMatches } from '../database/gamesRepository';
 
-const SettingsScreen = () => {
+const SettingsScreen = ({navigation}) => {
   const { rules, preferences, updatePreferences } = useSettings();
   const levels = rules.levels || [1, 2, 3, 4, 5, 6, 7, 8];
 
@@ -100,6 +100,24 @@ const SettingsScreen = () => {
           <Text style={styles.title}>Settings</Text>
           <Text style={styles.subtitle}>Preferences for this device.</Text>
         </View>
+
+        {/* Admin Game Rules Card */}
+        <Text style={styles.sectionTitle}>Game rules</Text>
+        <TouchableOpacity
+          style={styles.rulesNavCard}
+          activeOpacity={0.8}
+          onPress={() => navigation.navigate('RulesEditor')}
+        >
+          <View style={styles.rulesNavLeft}>
+            <Text style={styles.rulesNavTitle}>
+              {rules.ruleSetName} · {getTotalTilesCount(rules.tiles)} tiles
+            </Text>
+            <Text style={styles.rulesNavSub}>
+              Modify letter points, tile frequencies, rack size & bonuses
+            </Text>
+          </View>
+          <Icon name="chevron-right" size={18} color={COLORS.primary} />
+        </TouchableOpacity>
 
         {/* Sound & Vibration Card */}
         <View style={styles.card}>
@@ -538,6 +556,32 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: COLORS.white,
+  },
+  rulesNavCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: SPACING.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.lg,
+  },
+  rulesNavLeft: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  rulesNavTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginBottom: 3,
+  },
+  rulesNavSub: {
+    fontSize: 12.5,
+    color: COLORS.textSecondary,
+    lineHeight: 17,
   },
 });
 

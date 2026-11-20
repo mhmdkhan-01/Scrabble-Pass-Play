@@ -12,7 +12,7 @@ import ExchangeTilesScreen from '../screens/ExchangeTilesScreen';
 import InGameSettingsScreen from '../screens/InGameSettingsScreen';
 import ResultsScreen from '../screens/ResultsScreen';
 import SummaryScreen from '../screens/SummaryScreen';
-
+import RulesEditorScreen from '../screens/RulesEditorScreen';
 const Stack = createNativeStackNavigator();
 
 const AppNavigator = () => {
@@ -36,6 +36,7 @@ const AppNavigator = () => {
       <Stack.Screen name="InGameSettings" component={InGameSettingsScreen} />
       <Stack.Screen name="Results" component={ResultsScreen} />
       <Stack.Screen name="Summary" component={SummaryScreen} />
+      <Stack.Screen name="RulesEditor" component={RulesEditorScreen} />
     </Stack.Navigator>
   );
 };

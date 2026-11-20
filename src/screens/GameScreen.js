@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -27,7 +27,7 @@ import {
 } from '../engine/wordValidator';
 import { calculateTurnScore } from '../engine/scoreCalculator';
 import { drawTilesFromBag, shuffleArray } from '../engine/bagManager';
-
+import { isWordValidForLevel } from '../database/dictionaryRepository';
 const GameScreen = ({ route, navigation }) => {
   const { gameId } = route.params;
   const { preferences } = useSettings();
@@ -73,26 +73,58 @@ const GameScreen = ({ route, navigation }) => {
   };
 
   // Live Word Preview calculation
-  const livePreview = useMemo(() => {
-    if (!match || pendingPlacements.length === 0) {
-      return { word: '', points: 0 };
-    }
-    const analysis = analyzeBoardMove(
-      match.board,
-      pendingPlacements,
-      match.rulesSnapshot
-    );
-    if (!analysis.isValidGeometry || analysis.formedWords.length === 0) {
-      return { word: '', points: 0 };
-    }
-    const scored = calculateTurnScore(
-      analysis.formedWords,
-      pendingPlacements.length,
-      match.rulesSnapshot
-    );
-    return {
-      word: scored.primaryWord,
-      points: scored.totalPoints,
+  const [livePreview, setLivePreview] = useState({ word: '', points: 0 });
+
+  useEffect(() => {
+    let isCancelled = false;
+
+    const updateLivePreview = async () => {
+      if (!match || pendingPlacements.length === 0) {
+        if (!isCancelled) setLivePreview({ word: '', points: 0 });
+        return;
+      }
+
+      const analysis = analyzeBoardMove(
+        match.board,
+        pendingPlacements,
+        match.rulesSnapshot
+      );
+
+      if (!analysis.isValidGeometry || analysis.formedWords.length === 0) {
+        if (!isCancelled) setLivePreview({ word: '', points: 0 });
+        return;
+      }
+
+      // Verify every formed word (main word + cross-words) against this level's dictionary
+      for (let i = 0; i < analysis.formedWords.length; i += 1) {
+        const valid = await isWordValidForLevel(
+          match.level,
+          analysis.formedWords[i].word
+        );
+        if (!valid) {
+          if (!isCancelled) setLivePreview({ word: '', points: 0 });
+          return;
+        }
+      }
+
+      const scored = calculateTurnScore(
+        analysis.formedWords,
+        pendingPlacements.length,
+        match.rulesSnapshot
+      );
+
+      if (!isCancelled) {
+        setLivePreview({
+          word: scored.primaryWord,
+          points: scored.totalPoints,
+        });
+      }
+    };
+
+    updateLivePreview();
+
+    return () => {
+      isCancelled = true;
     };
   }, [match, pendingPlacements]);
 

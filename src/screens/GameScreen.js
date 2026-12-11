@@ -27,6 +27,10 @@ import {
 } from '../engine/wordValidator';
 import { calculateTurnScore } from '../engine/scoreCalculator';
 import { drawTilesFromBag, shuffleArray } from '../engine/bagManager';
+import {
+  getNextActivePlayerIndex,
+  getActivePlayers,
+} from '../engine/turnManager';
 import { isWordValidForLevel } from '../database/dictionaryRepository';
 const GameScreen = ({ route, navigation }) => {
   const { gameId } = route.params;
@@ -234,14 +238,20 @@ const GameScreen = ({ route, navigation }) => {
     const nextWordsPlayed = match.wordsPlayed + addedWordsCount;
     const nextDuration = match.durationSeconds + elapsedTurnSeconds;
 
-    const nextTurnIndex = (match.currentTurnIndex + 1) % match.playerCount;
+    const nextTurnIndex = getNextActivePlayerIndex(
+      updatedPlayers,
+      match.currentTurnIndex
+    );
     const nextRound =
-      nextTurnIndex === 0 ? match.currentRound + 1 : match.currentRound;
+      nextTurnIndex <= match.currentTurnIndex
+        ? match.currentRound + 1
+        : match.currentRound;
 
     const currentPlayerOutOfTiles =
       updatedPlayers[match.currentTurnIndex].rack.length === 0 &&
       nextBag.length === 0;
-    const allPlayersPassedTwice = consecutivePasses >= match.playerCount * 2;
+    const activeCount = getActivePlayers(updatedPlayers).length;
+    const allPlayersPassedTwice = consecutivePasses >= activeCount * 2;
     const isGameOver =
       forceComplete || currentPlayerOutOfTiles || allPlayersPassedTwice;
 
@@ -315,10 +325,10 @@ const GameScreen = ({ route, navigation }) => {
     const prevBest = activePlayer.highestWord;
     const candidateBest = turnScoring.bestWordEntry;
     const nextHighestWord =
-      !prevBest || (candidateBest && candidateBest.points > prevBest.points)
+      !prevBest || (turnScoring.totalPoints > (prevBest.points || 0))
         ? {
             word: candidateBest.word,
-            points: candidateBest.points,
+            points: turnScoring.totalPoints,
             turn: match.totalTurns + 1,
           }
         : prevBest;
@@ -374,7 +384,14 @@ const GameScreen = ({ route, navigation }) => {
 
   // Open Exchange Tiles Screen (Slide 6)
   const handleOpenExchange = () => {
-    const minBag = rules.allowExchangeMinBag || 7;
+    if (rules.allowExchange === false) {
+      showToast(
+        'Exchange disabled',
+        'Tile exchange is turned off in these game rules.'
+      );
+      return;
+    }
+    const minBag = rules.allowExchangeMinBag ?? 7;
     if (match.bag.length < minBag) {
       showToast(
         'Cannot exchange tiles',
@@ -456,11 +473,29 @@ const GameScreen = ({ route, navigation }) => {
         {/* 5 Utility Actions */}
         <View style={styles.actionsRow}>
           <TouchableOpacity
-            style={styles.actionItem}
+            style={[
+              styles.actionItem,
+              rules.allowExchange === false && styles.actionItemDisabled,
+            ]}
             onPress={handleOpenExchange}
           >
-            <Icon name="repeat" size={17} color={COLORS.primary} />
-            <Text style={styles.actionLabel}>Exchange Tiles</Text>
+            <Icon
+              name="repeat"
+              size={17}
+              color={
+                rules.allowExchange === false
+                  ? COLORS.textMuted
+                  : COLORS.primary
+              }
+            />
+            <Text
+              style={[
+                styles.actionLabel,
+                rules.allowExchange === false && styles.actionLabelDisabled,
+              ]}
+            >
+              Exchange Tiles
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -613,11 +648,17 @@ const styles = StyleSheet.create({
     gap: 4,
     flex: 1,
   },
+  actionItemDisabled: {
+    opacity: 0.45,
+  },
   actionLabel: {
     fontSize: 10.5,
     fontWeight: '600',
     color: COLORS.textPrimary,
     textAlign: 'center',
+  },
+  actionLabelDisabled: {
+    color: COLORS.textMuted,
   },
   hidePassBtn: {
     height: 46,

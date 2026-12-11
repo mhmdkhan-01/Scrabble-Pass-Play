@@ -69,6 +69,7 @@ const ScoreHeader = ({
                 styles.playerCard,
                 isCompact && styles.playerCardQuad,
                 isCurrent && styles.playerCardActive,
+                player.hasResigned && styles.playerCardResigned,
               ]}
             >
               <View style={styles.playerInfoLeft}>
@@ -103,10 +104,13 @@ const ScoreHeader = ({
                     style={[
                       styles.turnStatus,
                       isCurrent && styles.turnStatusActive,
+                      player.hasResigned && styles.turnStatusResigned,
                     ]}
                     numberOfLines={1}
                   >
-                    {isCurrent
+                    {player.hasResigned
+                      ? 'RESIGNED'
+                      : isCurrent
                       ? 'Your turn'
                       : totalTurns > 0
                       ? 'PLAYED PLAYER'
@@ -229,6 +233,9 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: COLORS.primary,
   },
+  playerCardResigned: {
+    opacity: 0.55,
+  },
   playerInfoLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -274,6 +281,9 @@ const styles = StyleSheet.create({
   },
   turnStatusActive: {
     color: COLORS.textSecondary,
+  },
+  turnStatusResigned: {
+    color: COLORS.danger,
   },
   scoreValue: {
     fontSize: 20,

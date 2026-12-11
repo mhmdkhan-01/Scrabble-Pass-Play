@@ -14,13 +14,18 @@ import { COLORS } from '../theme/colors';
 import { SPACING } from '../theme/typography';
 import { useSettings } from '../context/SettingsContext';
 import { getMatchById, saveMatch } from '../database/gamesRepository';
+import {
+  getActivePlayers,
+  getNextActivePlayerIndex,
+  getSoleSurvivor,
+} from '../engine/turnManager';
 
 const InGameSettingsScreen = ({ route, navigation }) => {
   const { gameId } = route.params;
   const { preferences, updatePreferences } = useSettings();
 
   const [match, setMatch] = useState(null);
-  const [showEndConfirm, setShowEndConfirm] = useState(false);
+  const [showResignConfirm, setShowResignConfirm] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -54,14 +59,62 @@ const InGameSettingsScreen = ({ route, navigation }) => {
       ? `${match.timeLimitMinutes} min`
       : 'No limit';
 
-  const handleConfirmEndGame = async () => {
-    const completedMatch = {
+  const handleConfirmResign = async () => {
+    const updatedPlayers = match.players.map((p, idx) =>
+      idx === match.currentTurnIndex ? { ...p, hasResigned: true } : p
+    );
+
+    const survivor = getSoleSurvivor(updatedPlayers);
+
+    if (survivor) {
+      // 2-player game, or last active player standing in a 4-player game:
+      // the survivor wins automatically, regardless of score.
+      const completedMatch = {
+        ...match,
+        players: updatedPlayers,
+        status: 'completed',
+        winnerId: survivor.id,
+      };
+      await saveMatch(completedMatch);
+      navigation.replace('Results', { gameId: match.id });
+      return;
+    }
+
+    // More than one active player remains: this player is out as a loser,
+    // and the turn moves on to the next active player (skipping the resigner).
+    const nextTurnIndex = getNextActivePlayerIndex(
+      updatedPlayers,
+      match.currentTurnIndex
+    );
+    const nextRound =
+      nextTurnIndex <= match.currentTurnIndex
+        ? match.currentRound + 1
+        : match.currentRound;
+
+    const updatedMatch = {
       ...match,
-      status: 'completed',
+      players: updatedPlayers,
+      status: 'in_progress',
+      currentTurnIndex: nextTurnIndex,
+      currentRound: nextRound,
     };
-    await saveMatch(completedMatch);
-    navigation.replace('Results', { gameId: match.id });
+    await saveMatch(updatedMatch);
+    navigation.replace('PassDevice', { gameId: match.id });
   };
+
+  const activePlayersAfterResign = Math.max(
+    0,
+    getActivePlayers(match.players).length - 1
+  );
+  const resignEndsGame = activePlayersAfterResign <= 1;
+  const survivorAfterResign = resignEndsGame
+    ? match.players.find(
+        (p, idx) => idx !== match.currentTurnIndex && !p.hasResigned
+      )
+    : null;
+  const resignDesc = resignEndsGame
+    ? `${currentPlayer.name} will be marked as the loser. ${survivorAfterResign?.name || 'The remaining player'} wins the game immediately.`
+    : `${currentPlayer.name} will be marked as the loser. The other players keep playing without them, and their turns will be skipped.`;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -128,30 +181,29 @@ const InGameSettingsScreen = ({ route, navigation }) => {
           </View>
         </View>
 
-        {/* End Game Outline Trigger */}
+        {/* Resign Outline Trigger */}
         <TouchableOpacity
-          style={styles.endGameOutlineBtn}
+          style={styles.resignOutlineBtn}
           activeOpacity={0.8}
-          onPress={() => setShowEndConfirm(true)}
+          onPress={() => setShowResignConfirm(true)}
         >
-          <Text style={styles.endGameOutlineText}>End Game</Text>
+          <Text style={styles.resignOutlineText}>Resign Game</Text>
         </TouchableOpacity>
 
-        {/* End Game Confirmation Card (Slide 11) */}
-        {showEndConfirm && (
+        {/* Resign Confirmation Card (Slide 11) */}
+        {showResignConfirm && (
           <View style={styles.confirmCard}>
             <Text style={styles.confirmOverline}>CONFIRMATION PREVIEW</Text>
-            <Text style={styles.confirmTitle}>End this game?</Text>
-            <Text style={styles.confirmDesc}>
-              Finish the local match now and view the current scores. You won’t
-              be able to resume it.
+            <Text style={styles.confirmTitle}>
+              Resign, {currentPlayer.name}?
             </Text>
+            <Text style={styles.confirmDesc}>{resignDesc}</Text>
 
             <View style={styles.confirmBtnsRow}>
               <TouchableOpacity
                 style={styles.cancelMintBtn}
                 activeOpacity={0.8}
-                onPress={() => setShowEndConfirm(false)}
+                onPress={() => setShowResignConfirm(false)}
               >
                 <Text style={styles.cancelMintText}>Cancel</Text>
               </TouchableOpacity>
@@ -159,9 +211,9 @@ const InGameSettingsScreen = ({ route, navigation }) => {
               <TouchableOpacity
                 style={styles.confirmDangerBtn}
                 activeOpacity={0.85}
-                onPress={handleConfirmEndGame}
+                onPress={handleConfirmResign}
               >
-                <Text style={styles.confirmDangerText}>End Game</Text>
+                <Text style={styles.confirmDangerText}>Resign</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -261,7 +313,7 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: COLORS.border,
   },
-  endGameOutlineBtn: {
+  resignOutlineBtn: {
     height: 52,
     borderRadius: 16,
     backgroundColor: COLORS.white,
@@ -270,7 +322,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  endGameOutlineText: {
+  resignOutlineText: {
     fontSize: 15.5,
     fontWeight: '700',
     color: COLORS.primary,

@@ -58,13 +58,24 @@ const ResultsScreen = ({ route, navigation }) => {
     );
   }
 
+  const activePlayers = match.players.filter((p) => !p.hasResigned);
   const rankedPlayers = [...match.players]
     .map((p, originalIdx) => ({ ...p, originalIdx }))
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => {
+      // Resigned players always rank below active players, whatever their score.
+      if (a.hasResigned !== b.hasResigned) return a.hasResigned ? 1 : -1;
+      return b.score - a.score;
+    });
 
-  const winner = rankedPlayers[0];
+  const winnerById = match.winnerId
+    ? match.players.find((p) => p.id === match.winnerId)
+    : null;
+  const topActive = [...activePlayers].sort((a, b) => b.score - a.score);
+  const winner = winnerById || topActive[0] || rankedPlayers[0];
   const isTie =
-    rankedPlayers.length > 1 && rankedPlayers[0].score === rankedPlayers[1].score;
+    !winnerById &&
+    topActive.length > 1 &&
+    topActive[0].score === topActive[1].score;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -124,7 +135,8 @@ const ResultsScreen = ({ route, navigation }) => {
         {/* Ranked Leaderboard */}
         <View style={styles.ranksList}>
           {rankedPlayers.map((player, idx) => {
-            const isFirst = idx === 0;
+            const isWinner = winner && player.id === winner.id;
+            const isFirst = isWinner;
             const avatarColors =
               COLORS.playerAvatars[
                 player.originalIdx % COLORS.playerAvatars.length
@@ -139,6 +151,7 @@ const ResultsScreen = ({ route, navigation }) => {
                 style={[
                   styles.rankCard,
                   isFirst && styles.rankCardWinner,
+                  player.hasResigned && styles.rankCardResigned,
                 ]}
               >
                 <View style={styles.rankLeft}>
@@ -156,9 +169,12 @@ const ResultsScreen = ({ route, navigation }) => {
                       style={[
                         styles.placeLabel,
                         isFirst && styles.placeLabelWinner,
+                        player.hasResigned && styles.placeLabelResigned,
                       ]}
                     >
-                      {getOrdinalLabel(idx + 1)}
+                      {player.hasResigned
+                        ? 'Resigned'
+                        : getOrdinalLabel(idx + 1)}
                     </Text>
                   </View>
                 </View>
@@ -315,6 +331,9 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: COLORS.primary,
   },
+  rankCardResigned: {
+    opacity: 0.55,
+  },
   rankLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -344,7 +363,10 @@ const styles = StyleSheet.create({
   },
   placeLabelWinner: {
     color: COLORS.primary,
-    fontWeight: '700',
+  },
+  placeLabelResigned: {
+    color: COLORS.danger,
+    fontWeight: '800',
   },
   scoreText: {
     fontSize: 22,

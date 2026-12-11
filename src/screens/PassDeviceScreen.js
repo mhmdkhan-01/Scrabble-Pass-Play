@@ -115,6 +115,7 @@ const PassDeviceScreen = ({ route, navigation }) => {
                 style={[
                   styles.playerCard,
                   isCurrent && styles.playerCardActive,
+                  player.hasResigned && styles.playerCardResigned,
                 ]}
               >
                 <View style={styles.playerCardLeft}>
@@ -134,9 +135,12 @@ const PassDeviceScreen = ({ route, navigation }) => {
                       style={[
                         styles.playerStatus,
                         isCurrent && styles.playerStatusActive,
+                        player.hasResigned && styles.playerStatusResigned,
                       ]}
                     >
-                      {isCurrent
+                      {player.hasResigned
+                        ? 'RESIGNED'
+                        : isCurrent
                         ? 'YOUR TURN'
                         : match.totalTurns > 0
                         ? 'PLAYED PLAYER'
@@ -277,6 +281,9 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: COLORS.primary,
   },
+  playerCardResigned: {
+    opacity: 0.55,
+  },
   playerCardLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -311,6 +318,9 @@ const styles = StyleSheet.create({
   },
   playerStatusActive: {
     color: COLORS.textSecondary,
+  },
+  playerStatusResigned: {
+    color: COLORS.danger,
   },
   playerScore: {
     fontSize: 20,

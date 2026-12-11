@@ -68,6 +68,7 @@ const PlayersSetupScreen = ({ route, navigation }) => {
         score: 0,
         wordsCount: 0,
         highestWord: null,
+        hasResigned: false,
         rack: drawn,
         remainingSeconds:
           preferences.playerTimeMinutes > 0
@@ -92,6 +93,7 @@ const PlayersSetupScreen = ({ route, navigation }) => {
       durationSeconds: 0,
       totalTurns: 0,
       wordsPlayed: 0,
+      winnerId: null,
       board: emptyBoard,
       bag: currentBag,
       players: initializedPlayers,

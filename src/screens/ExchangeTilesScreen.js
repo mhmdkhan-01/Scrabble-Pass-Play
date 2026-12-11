@@ -12,6 +12,7 @@ import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
 import { getMatchById, saveMatch } from '../database/gamesRepository';
 import { exchangeRackTiles } from '../engine/bagManager';
+import { getNextActivePlayerIndex } from '../engine/turnManager';
 
 const ExchangeTilesScreen = ({ route, navigation }) => {
   const { gameId } = route.params;
@@ -68,9 +69,14 @@ const ExchangeTilesScreen = ({ route, navigation }) => {
       rack: finalRack,
     };
 
-    const nextTurnIndex = (match.currentTurnIndex + 1) % match.playerCount;
+    const nextTurnIndex = getNextActivePlayerIndex(
+      updatedPlayers,
+      match.currentTurnIndex
+    );
     const nextRound =
-      nextTurnIndex === 0 ? match.currentRound + 1 : match.currentRound;
+      nextTurnIndex <= match.currentTurnIndex
+        ? match.currentRound + 1
+        : match.currentRound;
 
     const updatedMatch = {
       ...match,

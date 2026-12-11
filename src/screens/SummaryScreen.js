@@ -53,14 +53,25 @@ const SummaryScreen = ({ route, navigation }) => {
   }
 
   const isInProgress = match.status === 'in_progress';
+  const winnerById = match.winnerId
+    ? match.players.find((p) => p.id === match.winnerId)
+    : null;
+  const activeSorted = [...match.players]
+    .filter((p) => !p.hasResigned)
+    .sort((a, b) => b.score - a.score);
+  const winner = winnerById || activeSorted[0] || null;
   const sortedPlayers = [...match.players]
     .map((p, idx) => ({ ...p, originalIdx: idx }))
-    .sort((a, b) => (isInProgress ? 0 : b.score - a.score));
+    .sort((a, b) => {
+      if (a.hasResigned !== b.hasResigned) return a.hasResigned ? 1 : -1;
+      return isInProgress ? 0 : b.score - a.score;
+    });
 
-  const pointDiff =
-    sortedPlayers.length > 1
-      ? sortedPlayers[0].score - sortedPlayers[1].score
-      : sortedPlayers[0]?.score || 0;
+  const pointDiff = winnerById
+    ? 0
+    : activeSorted.length > 1
+    ? activeSorted[0].score - activeSorted[1].score
+    : activeSorted[0]?.score || 0;
 
   const playersWithHighestWords = match.players.filter((p) => p.highestWord);
 
@@ -83,9 +94,11 @@ const SummaryScreen = ({ route, navigation }) => {
           <Text style={styles.bannerHeadline}>
             {isInProgress
               ? 'Game In Progress'
+              : winnerById
+              ? `${winner.name} wins`
               : pointDiff === 0
               ? 'Match ended in a tie'
-              : `${sortedPlayers[0].name} wins by ${pointDiff} points`}
+              : `${winner.name} wins by ${pointDiff} points`}
           </Text>
           <Text style={styles.bannerSub}>
             Level {match.level} · {match.playerCount} Players · Pass & Play
@@ -104,7 +117,13 @@ const SummaryScreen = ({ route, navigation }) => {
               : 'P';
 
             return (
-              <View key={player.id} style={styles.playerRowCard}>
+              <View
+                key={player.id}
+                style={[
+                  styles.playerRowCard,
+                  player.hasResigned && styles.playerRowResigned,
+                ]}
+              >
                 <View style={styles.playerLeft}>
                   <View
                     style={[
@@ -116,8 +135,15 @@ const SummaryScreen = ({ route, navigation }) => {
                   </View>
                   <View>
                     <Text style={styles.playerName}>{player.name}</Text>
-                    <Text style={styles.wordsCountSub}>
-                      {player.wordsCount || 0} words
+                    <Text
+                      style={[
+                        styles.wordsCountSub,
+                        player.hasResigned && styles.wordsCountResigned,
+                      ]}
+                    >
+                      {player.hasResigned
+                        ? 'Resigned'
+                        : `${player.wordsCount || 0} words`}
                     </Text>
                   </View>
                 </View>
@@ -255,6 +281,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  playerRowResigned: {
+    opacity: 0.55,
+  },
   playerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -281,6 +310,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textSecondary,
     marginTop: 2,
+  },
+  wordsCountResigned: {
+    color: COLORS.danger,
+    fontWeight: '800',
   },
   scoreVal: {
     fontSize: 22,

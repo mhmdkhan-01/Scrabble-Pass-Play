@@ -53,6 +53,54 @@ const RulesEditorScreen = ({ navigation }) => {
     }));
   };
 
+  const toggleExchangeRule = (val) => {
+    setDraftRules((prev) => ({
+      ...prev,
+      ruleSetName: 'Custom Rules',
+      sourceLabel: 'Source: Custom · Modified in Settings',
+      allowExchange: val,
+    }));
+  };
+
+  // Rescales every letter quantity proportionally so their sum = target bag size.
+  const adjustBagSizeTotal = (target) => {
+    const clampedTarget = Math.min(300, Math.max(14, target));
+    setDraftRules((prev) => {
+      const currentTotal = getTotalTilesCount(prev.tiles);
+      if (currentTotal === 0 || clampedTarget === currentTotal) return prev;
+
+      const rawItems = prev.tiles.map((t) => ({
+        letter: t.letter,
+        rawQty: (Number(t.quantity || 0) * clampedTarget) / currentTotal,
+      }));
+
+      const qtyMap = {};
+      let assigned = 0;
+      rawItems.forEach((r) => {
+        qtyMap[r.letter] = Math.floor(r.rawQty);
+        assigned += Math.floor(r.rawQty);
+      });
+
+      // Hand out the remaining tiles to the largest fractional remainders
+      const byRemainder = [...rawItems].sort(
+        (a, b) =>
+          b.rawQty - Math.floor(b.rawQty) - (a.rawQty - Math.floor(a.rawQty))
+      );
+      let remainder = clampedTarget - assigned;
+      for (let i = 0; i < byRemainder.length && remainder > 0; i += 1) {
+        qtyMap[byRemainder[i].letter] += 1;
+        remainder -= 1;
+      }
+
+      return {
+        ...prev,
+        ruleSetName: 'Custom Rules',
+        sourceLabel: 'Source: Custom · Modified in Settings',
+        tiles: prev.tiles.map((t) => ({ ...t, quantity: qtyMap[t.letter] })),
+      };
+    });
+  };
+
   const adjustTileField = (letter, field, delta, min, max) => {
     setDraftRules((prev) => {
       const updatedTiles = prev.tiles.map((item) => {
@@ -154,6 +202,33 @@ const RulesEditorScreen = ({ navigation }) => {
 
           <View style={styles.divider} />
 
+          {/* Bag Size (total tiles) */}
+          <View style={styles.ruleControlRow}>
+            <View style={styles.ruleLabelCol}>
+              <Text style={styles.ruleTitle}>Bag Size</Text>
+              <Text style={styles.ruleDesc}>
+                Total tiles in the bag (official: 100)
+              </Text>
+            </View>
+            <View style={styles.stepperGroup}>
+              <TouchableOpacity
+                style={styles.stepBtn}
+                onPress={() => adjustBagSizeTotal(totalBagTiles - 5)}
+              >
+                <Icon name="minus" size={15} color={COLORS.primary} />
+              </TouchableOpacity>
+              <Text style={styles.stepValue}>{totalBagTiles}</Text>
+              <TouchableOpacity
+                style={styles.stepBtn}
+                onPress={() => adjustBagSizeTotal(totalBagTiles + 5)}
+              >
+                <Icon name="plus" size={15} color={COLORS.primary} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <View style={styles.divider} />
+
           {/* Bingo Bonus */}
           <View style={styles.ruleControlRow}>
             <View style={styles.ruleLabelCol}>
@@ -179,17 +254,43 @@ const RulesEditorScreen = ({ navigation }) => {
 
           <View style={styles.divider} />
 
-          {/* Min Bag to Exchange */}
+          {/* Allow Tile Exchange Toggle */}
           <View style={styles.ruleControlRow}>
             <View style={styles.ruleLabelCol}>
+              <Text style={styles.ruleTitle}>Allow Tile Exchange</Text>
+              <Text style={styles.ruleDesc}>
+                Players can swap rack tiles for new ones
+              </Text>
+            </View>
+            <Switch
+              value={draftRules.allowExchange !== false}
+              onValueChange={toggleExchangeRule}
+              trackColor={{ false: COLORS.border, true: COLORS.primary }}
+              thumbColor={COLORS.white}
+            />
+          </View>
+
+          <View style={styles.divider} />
+
+          {/* Min Bag to Exchange */}
+          <View
+            style={[
+              styles.ruleControlRow,
+              draftRules.allowExchange === false && styles.ruleRowDisabled,
+            ]}
+          >
+            <View style={styles.ruleLabelCol}>
               <Text style={styles.ruleTitle}>Min Bag for Exchange</Text>
-              <Text style={styles.ruleDesc}>Tiles needed in bag to swap</Text>
+              <Text style={styles.ruleDesc}>
+                Tiles needed in bag to swap (0 = always allowed)
+              </Text>
             </View>
             <View style={styles.stepperGroup}>
               <TouchableOpacity
                 style={styles.stepBtn}
+                disabled={draftRules.allowExchange === false}
                 onPress={() =>
-                  adjustGeneralNumber('allowExchangeMinBag', -1, 1, 30)
+                  adjustGeneralNumber('allowExchangeMinBag', -1, 0, 30)
                 }
               >
                 <Icon name="minus" size={15} color={COLORS.primary} />
@@ -199,8 +300,9 @@ const RulesEditorScreen = ({ navigation }) => {
               </Text>
               <TouchableOpacity
                 style={styles.stepBtn}
+                disabled={draftRules.allowExchange === false}
                 onPress={() =>
-                  adjustGeneralNumber('allowExchangeMinBag', 1, 1, 30)
+                  adjustGeneralNumber('allowExchangeMinBag', 1, 0, 30)
                 }
               >
                 <Icon name="plus" size={15} color={COLORS.primary} />
@@ -417,6 +519,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 13,
+  },
+  ruleRowDisabled: {
+    opacity: 0.45,
   },
   ruleLabelCol: {
     flex: 1,

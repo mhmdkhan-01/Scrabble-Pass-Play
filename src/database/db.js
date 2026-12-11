@@ -36,6 +36,7 @@ const initDatabase = async (db) => {
       duration_seconds INTEGER NOT NULL DEFAULT 0,
       total_turns INTEGER NOT NULL DEFAULT 0,
       words_played INTEGER NOT NULL DEFAULT 0,
+      winner_id TEXT,
       board_json TEXT NOT NULL,
       bag_json TEXT NOT NULL,
       players_json TEXT NOT NULL,
@@ -44,6 +45,18 @@ const initDatabase = async (db) => {
       updated_at INTEGER NOT NULL
     );
   `);
+
+  // Migration: add winner_id column to databases created before this column existed
+  const [cols] = await db.executeSql(`PRAGMA table_info(games);`);
+  let hasWinnerId = false;
+  for (let i = 0; i < cols.rows.length; i += 1) {
+    if (cols.rows.item(i).name === 'winner_id') {
+      hasWinnerId = true;
+    }
+  }
+  if (!hasWinnerId) {
+    await db.executeSql(`ALTER TABLE games ADD COLUMN winner_id TEXT;`);
+  }
 
   await db.executeSql(`
     CREATE TABLE IF NOT EXISTS level_dictionaries (

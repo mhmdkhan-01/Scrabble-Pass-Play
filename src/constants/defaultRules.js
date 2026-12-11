@@ -33,6 +33,7 @@ export const DEFAULT_GAME_RULES = {
   sourceLabel: 'Source: Hasbro · Standard English rules',
   rackSize: 7,
   bingoBonus: 50,
+  allowExchange: true,
   allowExchangeMinBag: 7,
   mustCoverCenterOnFirstMove: true,
   levels: [1, 2, 3, 4, 5, 6, 7, 8],

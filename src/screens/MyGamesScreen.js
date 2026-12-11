@@ -135,9 +135,15 @@ const MyGamesScreen = ({ navigation }) => {
           displayedList.map((game) => {
             const nextPlayer =
               game.players[game.currentTurnIndex]?.name || '';
-            const sortedWinner = [...game.players].sort(
-              (a, b) => b.score - a.score
-            )[0];
+            const winnerById = game.winnerId
+              ? game.players.find((p) => p.id === game.winnerId)
+              : null;
+            const sortedWinner =
+              winnerById ||
+              [...game.players]
+                .filter((p) => !p.hasResigned)
+                .sort((a, b) => b.score - a.score)[0] ||
+              game.players[0];
 
             return (
               <View key={game.id} style={styles.gameCard}>

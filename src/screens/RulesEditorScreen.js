@@ -20,14 +20,27 @@ import {
   getTotalTilesCount,
 } from '../constants/defaultRules';
 
-const RulesEditorScreen = ({ navigation }) => {
-  const { rules, updateRules } = useSettings();
+const RulesEditorScreen = ({ route, navigation }) => {
+  const { getRulesForLevel, updateRulesForLevel } = useSettings();
+  const levels = DEFAULT_GAME_RULES.levels || [1, 2, 3, 4, 5, 6, 7, 8];
+
+  const [selectedLevel, setSelectedLevel] = useState(
+    route.params?.level ?? levels[0]
+  );
+  const [levelDropdownOpen, setLevelDropdownOpen] = useState(false);
+  const [applyToAllLevels, setApplyToAllLevels] = useState(false);
 
   const [draftRules, setDraftRules] = useState(() =>
-    JSON.parse(JSON.stringify(rules))
+    JSON.parse(JSON.stringify(getRulesForLevel(route.params?.level ?? levels[0])))
   );
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  const handleSelectLevel = (lvl) => {
+    setSelectedLevel(lvl);
+    setLevelDropdownOpen(false);
+    setDraftRules(JSON.parse(JSON.stringify(getRulesForLevel(lvl))));
+  };
 
   const totalBagTiles = getTotalTilesCount(draftRules.tiles);
 
@@ -129,11 +142,13 @@ const RulesEditorScreen = ({ navigation }) => {
     }
 
     setIsSaving(true);
-    await updateRules(draftRules);
+    await updateRulesForLevel(selectedLevel, draftRules, applyToAllLevels);
     setIsSaving(false);
     Alert.alert(
       'Rules Saved',
-      'Your custom tile points, frequencies, and game rules will apply to all new matches.',
+      applyToAllLevels
+        ? 'Your custom rules now apply to all levels for new matches.'
+        : `Your custom rules now apply to Level ${selectedLevel} for new matches.`,
       [{ text: 'OK', onPress: () => navigation.goBack() }]
     );
   };
@@ -141,9 +156,14 @@ const RulesEditorScreen = ({ navigation }) => {
   const handleConfirmReset = async () => {
     const resetCopy = JSON.parse(JSON.stringify(DEFAULT_GAME_RULES));
     setDraftRules(resetCopy);
-    await updateRules(resetCopy);
+    await updateRulesForLevel(selectedLevel, resetCopy, applyToAllLevels);
     setShowResetConfirm(false);
-    Alert.alert('Reset Complete', 'Restored Standard English Scrabble rules.');
+    Alert.alert(
+      'Reset Complete',
+      applyToAllLevels
+        ? 'Restored Standard English Scrabble rules for all levels.'
+        : `Restored Standard English Scrabble rules for Level ${selectedLevel}.`
+    );
   };
 
   return (
@@ -160,6 +180,63 @@ const RulesEditorScreen = ({ navigation }) => {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {/* Level Selector */}
+        <Text style={styles.sectionTitle}>Level Rules</Text>
+        <TouchableOpacity
+          style={styles.levelSelector}
+          activeOpacity={0.8}
+          onPress={() => setLevelDropdownOpen((prev) => !prev)}
+        >
+          <Text style={styles.levelSelectorText}>Level {selectedLevel}</Text>
+          <Icon
+            name={levelDropdownOpen ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={COLORS.textSecondary}
+          />
+        </TouchableOpacity>
+
+        {levelDropdownOpen && (
+          <View style={styles.dropdownBox}>
+            {levels.map((lvl) => (
+              <TouchableOpacity
+                key={lvl}
+                style={[
+                  styles.dropdownOption,
+                  lvl === selectedLevel && styles.dropdownOptionActive,
+                ]}
+                onPress={() => handleSelectLevel(lvl)}
+              >
+                <Text
+                  style={[
+                    styles.dropdownOptionText,
+                    lvl === selectedLevel && styles.dropdownOptionTextActive,
+                  ]}
+                >
+                  Level {lvl}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {/* Apply To All Levels Toggle */}
+        <View style={styles.applyAllRow}>
+          <View style={styles.ruleLabelCol}>
+            <Text style={styles.ruleTitle}>Apply to all levels</Text>
+            <Text style={styles.ruleDesc}>
+              {applyToAllLevels
+                ? 'Saved rules will replace every level’s rules'
+                : `Saved rules will only apply to Level ${selectedLevel}`}
+            </Text>
+          </View>
+          <Switch
+            value={applyToAllLevels}
+            onValueChange={setApplyToAllLevels}
+            trackColor={{ false: COLORS.border, true: COLORS.primary }}
+            thumbColor={COLORS.white}
+          />
+        </View>
+
         {/* Live Bag & Rule Summary Card */}
         <View style={styles.summaryMintCard}>
           <View style={styles.summaryTopRow}>
@@ -169,8 +246,9 @@ const RulesEditorScreen = ({ navigation }) => {
             </View>
           </View>
           <Text style={styles.summarySub}>
-            Changes apply to new games only. Active in-progress games keep
-            their original rules.
+            {applyToAllLevels
+              ? 'Changes apply to new games only, on every level. Active in-progress games keep their original rules.'
+              : `Changes apply to new games only, on Level ${selectedLevel}. Active in-progress games keep their original rules.`}
           </Text>
         </View>
 
@@ -419,8 +497,9 @@ const RulesEditorScreen = ({ navigation }) => {
             <Text style={styles.confirmOverline}>CONFIRMATION PREVIEW</Text>
             <Text style={styles.confirmTitle}>Reset rules to default?</Text>
             <Text style={styles.confirmDesc}>
-              Restore standard 100-tile English point values, frequencies, and
-              bonuses.
+              {applyToAllLevels
+                ? 'Restore standard 100-tile English point values, frequencies, and bonuses for every level.'
+                : `Restore standard 100-tile English point values, frequencies, and bonuses for Level ${selectedLevel}.`}
             </Text>
 
             <View style={styles.confirmBtnsRow}>
@@ -471,6 +550,60 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.secondary,
     borderRadius: 18,
     padding: SPACING.lg,
+    marginBottom: SPACING.lg,
+  },
+  levelSelector: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.md,
+  },
+  levelSelectorText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  dropdownBox: {
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    backgroundColor: COLORS.white,
+    marginBottom: SPACING.md,
+    overflow: 'hidden',
+  },
+  dropdownOption: {
+    paddingVertical: 10,
+    paddingHorizontal: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  dropdownOptionActive: {
+    backgroundColor: COLORS.secondary,
+  },
+  dropdownOptionText: {
+    fontSize: 14,
+    color: COLORS.textPrimary,
+  },
+  dropdownOptionTextActive: {
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  applyAllRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: 13,
     marginBottom: SPACING.lg,
   },
   summaryTopRow: {

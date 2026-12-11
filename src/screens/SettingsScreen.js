@@ -23,7 +23,8 @@ import {
 import { clearAllMatches } from '../database/gamesRepository';
 import {getTotalTilesCount} from '../constants/defaultRules'
 const SettingsScreen = ({navigation}) => {
-  const { rules, preferences, updatePreferences } = useSettings();
+  const { rules, getRulesForLevel, preferences, updatePreferences } =
+    useSettings();
   const levels = rules.levels || [1, 2, 3, 4, 5, 6, 7, 8];
 
   const [selectedLevel, setSelectedLevel] = useState(levels[0]);
@@ -108,11 +109,16 @@ const SettingsScreen = ({navigation}) => {
         <TouchableOpacity
           style={styles.rulesNavCard}
           activeOpacity={0.8}
-          onPress={() => navigation.navigate('RulesEditor')}
+          onPress={() =>
+            navigation.navigate('RulesEditor', { level: selectedLevel })
+          }
         >
           <View style={styles.rulesNavLeft}>
             <Text style={styles.rulesNavTitle}>
-              {rules.ruleSetName} · {getTotalTilesCount(rules.tiles)} tiles
+              Level {selectedLevel} ·{' '}
+              {getRulesForLevel(selectedLevel).ruleSetName} ·{' '}
+              {getTotalTilesCount(getRulesForLevel(selectedLevel).tiles)}{' '}
+              tiles
             </Text>
             <Text style={styles.rulesNavSub}>
               Modify letter points, tile frequencies, rack size & bonuses

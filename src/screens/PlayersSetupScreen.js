@@ -21,7 +21,7 @@ import { saveMatch } from '../database/gamesRepository';
 
 const PlayersSetupScreen = ({ route, navigation }) => {
   const { level, playerCount } = route.params;
-  const { rules, preferences } = useSettings();
+  const { getRulesForLevel, preferences } = useSettings();
 
   const [names, setNames] = useState(Array(playerCount).fill(''));
   const [errors, setErrors] = useState(Array(playerCount).fill(false));
@@ -54,6 +54,9 @@ const PlayersSetupScreen = ({ route, navigation }) => {
     }
 
     setIsStarting(true);
+
+    // Rules are per-level: this match uses the rules saved for its level.
+    const rules = getRulesForLevel(level);
 
     // Build real shuffled bag from active configurable rules
     let currentBag = createShuffledBag(rules.tiles);

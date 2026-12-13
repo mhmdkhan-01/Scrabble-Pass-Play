@@ -8,35 +8,46 @@ import {
   TouchableOpacity,
   StatusBar,
   Alert,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Feather';
 import { pick, types } from '@react-native-documents/picker';
 import RNFS from 'react-native-fs';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
 import { useSettings } from '../context/SettingsContext';
 import {
   importLevelDictionary,
   getDictionaryMetaForLevel,
+  isWordValidForLevel,
 } from '../database/dictionaryRepository';
 import { clearAllMatches } from '../database/gamesRepository';
 import {getTotalTilesCount} from '../constants/defaultRules'
 const SettingsScreen = ({navigation}) => {
-  const { rules, getRulesForLevel, preferences, updatePreferences } =
+  const { rules, getRulesForLevel, preferences, updatePreferences, isLoaded } =
     useSettings();
   const levels = rules.levels || [1, 2, 3, 4, 5, 6, 7, 8];
 
   const [selectedLevel, setSelectedLevel] = useState(levels[0]);
-  const [levelDropdownOpen, setLevelDropdownOpen] = useState(false);
   const [dictMeta, setDictMeta] = useState(null);
+  const [isLoadingMeta, setIsLoadingMeta] = useState(true);
+  const [isImportingDict, setIsImportingDict] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [checkWordText, setCheckWordText] = useState('');
+  const [checkResult, setCheckResult] = useState(null); // true | false | null
+  const [isCheckingWord, setIsCheckingWord] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
     const loadMeta = async () => {
+      setIsLoadingMeta(true);
       const meta = await getDictionaryMetaForLevel(selectedLevel);
-      if (isMounted) setDictMeta(meta);
+      if (isMounted) {
+        setDictMeta(meta);
+        setIsLoadingMeta(false);
+      }
     };
     loadMeta();
     return () => {
@@ -51,6 +62,15 @@ const SettingsScreen = ({navigation}) => {
     updatePreferences({ playerTimeMinutes: next });
   };
 
+  const handleCheckWord = async () => {
+    const normalized = checkWordText.trim().toUpperCase();
+    if (!normalized || isCheckingWord) return;
+    setIsCheckingWord(true);
+    const valid = await isWordValidForLevel(selectedLevel, normalized);
+    setCheckResult(valid);
+    setIsCheckingWord(false);
+  };
+
   const handleChooseDictionaryFile = async () => {
     try {
       const [file] = await pick({
@@ -58,6 +78,7 @@ const SettingsScreen = ({navigation}) => {
       });
       if (!file || !file.uri) return;
 
+      setIsImportingDict(true);
       const response = await fetch(file.uri);
       const content = await response.text();
 
@@ -71,11 +92,13 @@ const SettingsScreen = ({navigation}) => {
         file_name: result.fileName,
         word_count: result.wordCount,
       });
+      setIsImportingDict(false);
       Alert.alert(
         'Dictionary Imported',
         `Loaded ${result.wordCount} words for Level ${selectedLevel}.`
       );
     } catch (err) {
+      setIsImportingDict(false);
       if (err?.code !== 'DOCUMENT_PICKER_CANCELED') {
         Alert.alert(
           'Import Error',
@@ -94,6 +117,14 @@ const SettingsScreen = ({navigation}) => {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+
+      {!isLoaded || isLoadingMeta ? (
+        <ScrabbleLoader
+          fullScreen={false}
+          compact
+          subtitle="Loading settings..."
+        />
+      ) : null}
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -213,47 +244,38 @@ const SettingsScreen = ({navigation}) => {
         {/* Dictionary Card */}
         <Text style={styles.sectionTitle}>Dictionary</Text>
         <View style={styles.dictCard}>
-          <TouchableOpacity
-            style={styles.levelSelector}
-            activeOpacity={0.8}
-            onPress={() => setLevelDropdownOpen((prev) => !prev)}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.levelTabsRow}
           >
-            <Text style={styles.levelSelectorText}>
-              Level {selectedLevel}
-            </Text>
-            <Icon
-              name={levelDropdownOpen ? 'chevron-up' : 'chevron-down'}
-              size={18}
-              color={COLORS.textSecondary}
-            />
-          </TouchableOpacity>
-
-          {levelDropdownOpen && (
-            <View style={styles.dropdownBox}>
-              {levels.map((lvl) => (
+            {levels.map((lvl) => {
+              const isActive = lvl === selectedLevel;
+              return (
                 <TouchableOpacity
                   key={lvl}
-                  style={[
-                    styles.dropdownOption,
-                    lvl === selectedLevel && styles.dropdownOptionActive,
-                  ]}
+                  activeOpacity={0.8}
                   onPress={() => {
                     setSelectedLevel(lvl);
-                    setLevelDropdownOpen(false);
+                    setCheckResult(null);
                   }}
+                  style={[
+                    styles.levelTab,
+                    isActive && styles.levelTabActive,
+                  ]}
                 >
                   <Text
                     style={[
-                      styles.dropdownOptionText,
-                      lvl === selectedLevel && styles.dropdownOptionTextActive,
+                      styles.levelTabText,
+                      isActive && styles.levelTabTextActive,
                     ]}
                   >
                     Level {lvl}
                   </Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-          )}
+              );
+            })}
+          </ScrollView>
 
           <View style={styles.uploadHeaderRow}>
             <Text style={styles.uploadLabel}>Upload dictionary</Text>
@@ -276,6 +298,59 @@ const SettingsScreen = ({navigation}) => {
           <Text style={styles.dictCaption}>
             Upload a dictionary file (.txt) to customize word validation.
           </Text>
+
+          <View style={styles.divider} />
+
+          <Text style={styles.uploadLabel}>Test a word</Text>
+          <View style={styles.wordCheckRow}>
+            <TextInput
+              style={styles.wordCheckInput}
+              placeholder="Type a word"
+              placeholderTextColor={COLORS.textMuted}
+              value={checkWordText}
+              onChangeText={(text) => {
+                setCheckWordText(text);
+                setCheckResult(null);
+              }}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={15}
+              returnKeyType="search"
+              onSubmitEditing={handleCheckWord}
+            />
+            <TouchableOpacity
+              style={styles.checkWordBtn}
+              activeOpacity={0.85}
+              onPress={handleCheckWord}
+              disabled={isCheckingWord}
+            >
+              <Text style={styles.checkWordBtnText}>
+                {isCheckingWord ? 'Checking...' : 'Check'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {checkResult !== null && (
+            <Text
+              style={[
+                styles.wordCheckResult,
+                checkResult
+                  ? styles.wordCheckResultValid
+                  : styles.wordCheckResultInvalid,
+              ]}
+            >
+              {checkResult
+                ? `✓ "${checkWordText.trim().toUpperCase()}" is valid for Level ${selectedLevel}`
+                : `✗ "${checkWordText.trim().toUpperCase()}" is not in the Level ${selectedLevel} dictionary`}
+            </Text>
+          )}
+
+          {!dictMeta && (
+            <Text style={styles.wordCheckHint}>
+              No custom dictionary uploaded for Level {selectedLevel} yet — the
+              bundled default dictionary for this level is used instead.
+            </Text>
+          )}
         </View>
 
         {/* Clear Saved Games */}
@@ -316,6 +391,10 @@ const SettingsScreen = ({navigation}) => {
           </View>
         )}
       </ScrollView>
+
+      {isImportingDict && (
+        <ScrabbleLoader overlay compact subtitle="Importing dictionary..." />
+      )}
     </SafeAreaView>
   );
 };
@@ -421,45 +500,32 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     marginBottom: SPACING.lg,
   },
-  levelSelector: {
-    height: 46,
-    borderRadius: 12,
+  levelTabsRow: {
+    paddingBottom: SPACING.md,
+    gap: SPACING.sm,
+  },
+  levelTab: {
+    height: 40,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
-    paddingHorizontal: SPACING.md,
-    flexDirection: 'row',
+    backgroundColor: COLORS.white,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: SPACING.md,
+    justifyContent: 'center',
   },
-  levelSelectorText: {
-    fontSize: 14.5,
+  levelTabActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  levelTabText: {
+    fontSize: 13.5,
     fontWeight: '600',
     color: COLORS.textPrimary,
   },
-  dropdownBox: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    marginBottom: SPACING.md,
-    overflow: 'hidden',
-  },
-  dropdownOption: {
-    paddingVertical: 10,
-    paddingHorizontal: SPACING.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  dropdownOptionActive: {
-    backgroundColor: COLORS.secondary,
-  },
-  dropdownOptionText: {
-    fontSize: 14,
-    color: COLORS.textPrimary,
-  },
-  dropdownOptionTextActive: {
+  levelTabTextActive: {
+    color: COLORS.white,
     fontWeight: '700',
-    color: COLORS.primary,
   },
   uploadHeaderRow: {
     flexDirection: 'row',
@@ -494,6 +560,53 @@ const styles = StyleSheet.create({
   },
   dictCaption: {
     fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  wordCheckRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: SPACING.sm,
+    marginBottom: SPACING.sm,
+  },
+  wordCheckInput: {
+    flex: 1,
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: SPACING.md,
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  checkWordBtn: {
+    height: 46,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: 12,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkWordBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  wordCheckResult: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: SPACING.xs,
+  },
+  wordCheckResultValid: {
+    color: COLORS.primary,
+  },
+  wordCheckResultInvalid: {
+    color: COLORS.danger,
+  },
+  wordCheckHint: {
+    fontSize: 11.5,
     color: COLORS.textSecondary,
   },
   clearOutlineBtn: {

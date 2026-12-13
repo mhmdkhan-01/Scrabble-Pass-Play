@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Feather';
 import ScreenHeader from '../components/common/ScreenHeader';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
 import { useSettings } from '../context/SettingsContext';
@@ -22,7 +23,25 @@ const PREMIUM_BADGES = [
 ];
 
 const HowToPlayScreen = ({ navigation }) => {
-  const { rules: activeRules } = useSettings();
+  const { rules: activeRules, isLoaded } = useSettings();
+
+  if (!isLoaded) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+        <ScreenHeader
+          title="How to Play"
+          subtitle="Offline · One device · Pass & Play"
+          onBack={() => navigation.goBack()}
+        />
+        <ScrabbleLoader
+          fullScreen={false}
+          compact
+          subtitle="Loading letter values..."
+        />
+      </SafeAreaView>
+    );
+  }
 
   const getTilePoints = (letter) => {
     const found = activeRules.tiles.find((t) => t.letter === letter);

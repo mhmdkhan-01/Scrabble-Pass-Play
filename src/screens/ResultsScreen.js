@@ -6,10 +6,11 @@ import {
   ScrollView,
   TouchableOpacity,
   StatusBar,
-  ActivityIndicator,
+  // loader
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/Feather';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
 import { getMatchById } from '../database/gamesRepository';
@@ -53,7 +54,7 @@ const ResultsScreen = ({ route, navigation }) => {
   if (!match) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <ScrabbleLoader subtitle="Calculating final scores..." />
       </SafeAreaView>
     );
   }

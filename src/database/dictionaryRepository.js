@@ -1,4 +1,34 @@
+import { Platform } from 'react-native';
+import RNFS from 'react-native-fs';
 import { getDBConnection } from './db';
+
+const bundledWordsByLevel = new Map();
+
+const loadBundledWordsForLevel = (level) => {
+  if (!bundledWordsByLevel.has(level)) {
+    bundledWordsByLevel.set(
+      level,
+      (async () => {
+        try {
+          if (Platform.OS !== 'android') return null;
+          const content = await RNFS.readFileAssets(
+            `dict_level_${level}.txt`,
+            'utf8'
+          );
+          return new Set(
+            content
+              .split(/\r?\n/)
+              .map((w) => w.trim().toUpperCase())
+              .filter((w) => /^[A-Z]{2,15}$/.test(w))
+          );
+        } catch {
+          return null;
+        }
+      })()
+    );
+  }
+  return bundledWordsByLevel.get(level);
+};
 
 export const importLevelDictionary = async (level, fileName, rawTextContent) => {
   const db = await getDBConnection();
@@ -58,10 +88,10 @@ export const isWordValidForLevel = async (level, word) => {
     [level]
   );
 
-  // If no custom dictionary uploaded yet for this level, allow valid alphabetic words
-  // until the admin uploads a level dictionary in Settings
   if (metaRes.rows.length === 0 || metaRes.rows.item(0).word_count === 0) {
-    return /^[A-Z]{2,15}$/.test(normalized);
+    const bundledWords = await loadBundledWordsForLevel(level);
+    if (!bundledWords) return /^[A-Z]{2,15}$/.test(normalized);
+    return bundledWords.has(normalized);
   }
 
   const [wordRes] = await db.executeSql(

@@ -6,10 +6,10 @@ import {
   Switch,
   TouchableOpacity,
   StatusBar,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/common/ScreenHeader';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
 import { COLORS } from '../theme/colors';
 import { SPACING } from '../theme/typography';
 import { useSettings } from '../context/SettingsContext';
@@ -19,6 +19,7 @@ import {
   getNextActivePlayerIndex,
   getSoleSurvivor,
 } from '../engine/turnManager';
+import { playSound } from '../audio/soundManager';
 
 const InGameSettingsScreen = ({ route, navigation }) => {
   const { gameId } = route.params;
@@ -42,7 +43,7 @@ const InGameSettingsScreen = ({ route, navigation }) => {
   if (!match) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <ScrabbleLoader subtitle="Loading match settings..." />
       </SafeAreaView>
     );
   }
@@ -76,6 +77,7 @@ const InGameSettingsScreen = ({ route, navigation }) => {
         winnerId: survivor.id,
       };
       await saveMatch(completedMatch);
+      playSound('gameWin');
       navigation.replace('Results', { gameId: match.id });
       return;
     }
@@ -99,6 +101,7 @@ const InGameSettingsScreen = ({ route, navigation }) => {
       currentRound: nextRound,
     };
     await saveMatch(updatedMatch);
+    playSound('turnPass');
     navigation.replace('PassDevice', { gameId: match.id });
   };
 

@@ -5,19 +5,21 @@ import {
   StyleSheet,
   TouchableOpacity,
   StatusBar,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
 import { getMatchById, saveMatch } from '../database/gamesRepository';
 import { exchangeRackTiles } from '../engine/bagManager';
 import { getNextActivePlayerIndex } from '../engine/turnManager';
+import { playSound } from '../audio/soundManager';
 
 const ExchangeTilesScreen = ({ route, navigation }) => {
   const { gameId } = route.params;
   const [match, setMatch] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [isExchanging, setIsExchanging] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -34,7 +36,7 @@ const ExchangeTilesScreen = ({ route, navigation }) => {
   if (!match) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <ScrabbleLoader subtitle="Preparing tile rack..." />
       </SafeAreaView>
     );
   }
@@ -55,7 +57,8 @@ const ExchangeTilesScreen = ({ route, navigation }) => {
   };
 
   const handleConfirmExchange = async () => {
-    if (selectedIds.length === 0) return;
+    if (selectedIds.length === 0 || isExchanging) return;
+    setIsExchanging(true);
 
     const { finalRack, finalBag } = exchangeRackTiles(
       match.bag,
@@ -88,12 +91,17 @@ const ExchangeTilesScreen = ({ route, navigation }) => {
     };
 
     await saveMatch(updatedMatch);
+    setIsExchanging(false);
+    playSound('turnPass');
     navigation.replace('PassDevice', { gameId: match.id });
   };
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+      {isExchanging && (
+        <ScrabbleLoader overlay compact subtitle="Swapping tiles..." />
+      )}
 
       <View style={styles.content}>
         {/* Top Level Badge */}

@@ -6,10 +6,10 @@ import {
   ScrollView,
   TouchableOpacity,
   StatusBar,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/common/ScreenHeader';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
 import { COLORS } from '../theme/colors';
 import { SPACING } from '../theme/typography';
 import { getMatchById } from '../database/gamesRepository';
@@ -47,7 +47,7 @@ const SummaryScreen = ({ route, navigation }) => {
   if (!match) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <ScrabbleLoader subtitle="Loading match summary..." />
       </SafeAreaView>
     );
   }

@@ -88,15 +88,18 @@ export const analyzeBoardMove = (lockedBoard, placements, rules) => {
 
   const firstMove = isBoardEmpty(lockedBoard);
 
-  // 1. First move center-square check
-  if (firstMove && rules.mustCoverCenterOnFirstMove) {
-    const coversCenter = placements.some(
-      (p) => p.row === CENTER_COORD.row && p.col === CENTER_COORD.col
+  // 1. First move: must cover the configured starting square (default center)
+  const startSquare = rules.startSquare || CENTER_COORD;
+  if (firstMove) {
+    const coversStart = placements.some(
+      (p) => p.row === startSquare.row && p.col === startSquare.col
     );
-    if (!coversCenter) {
+    if (!coversStart) {
       return {
         isValidGeometry: false,
-        error: 'First word must cover the center square.',
+        error: `First word must cover the starting square (row ${
+          startSquare.row + 1
+        }, column ${startSquare.col + 1}).`,
         formedWords: [],
       };
     }
@@ -189,7 +192,8 @@ export const analyzeBoardMove = (lockedBoard, placements, rules) => {
     }
   }
 
-  // 5. Collect primary word and all perpendicular cross-words (length >= 2)
+  // 5. Collect primary word and all perpendicular cross-words (length >= min word length)
+  const minWordLength = Math.max(2, Number(rules.minWordLength ?? 2));
   const formedWords = [];
   const mainWordObj = extractContiguousWord(
     mergedBoard,
@@ -198,7 +202,7 @@ export const analyzeBoardMove = (lockedBoard, placements, rules) => {
     isHorizontal
   );
 
-  if (mainWordObj.word.length >= 2) {
+  if (mainWordObj.word.length >= minWordLength) {
     formedWords.push(mainWordObj);
   }
 
@@ -209,7 +213,7 @@ export const analyzeBoardMove = (lockedBoard, placements, rules) => {
       col,
       !isHorizontal
     );
-    if (crossWordObj.word.length >= 2) {
+    if (crossWordObj.word.length >= minWordLength) {
       formedWords.push(crossWordObj);
     }
   });
@@ -217,7 +221,7 @@ export const analyzeBoardMove = (lockedBoard, placements, rules) => {
   if (formedWords.length === 0) {
     return {
       isValidGeometry: false,
-      error: 'Words must be at least 2 letters long.',
+      error: `Words must be at least ${minWordLength} letters long.`,
       formedWords: [],
     };
   }

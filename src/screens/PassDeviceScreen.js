@@ -5,10 +5,10 @@ import {
   StyleSheet,
   TouchableOpacity,
   StatusBar,
-  ActivityIndicator,
   BackHandler,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
 import { getMatchById } from '../database/gamesRepository';
@@ -42,7 +42,7 @@ const PassDeviceScreen = ({ route, navigation }) => {
   if (!match) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <ScrabbleLoader subtitle="Preparing next turn..." />
       </SafeAreaView>
     );
   }

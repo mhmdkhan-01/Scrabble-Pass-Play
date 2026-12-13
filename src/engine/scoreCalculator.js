@@ -1,28 +1,49 @@
 import { BOARD_MULTIPLIERS } from '../constants/boardLayout';
 
+const getMultiplierValue = (rules, key, fallback) => {
+  const parsed = Number(rules?.[key]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+
 /**
- * Scores a single formed word, applying DL/TL/DW/TW multipliers ONLY on squares
- * newly covered during the current turn (tile.isNew === true).
+ * Scores a single formed word.
+ * Premium-square bonuses follow the (editable) rules:
+ * - premiumSquaresEnabled=false  -> no bonuses at all
+ * - firstCoverOnly=true (default) -> bonuses only on tiles placed this turn
+ * - firstCoverOnly=false          -> bonuses apply to any tile on a premium square
+ * DL/TL/DW/TW values come from rules.multiplierDL/TL/DW/TW (defaults 2/3/2/3).
  */
-export const scoreSingleWord = (wordObj) => {
+export const scoreSingleWord = (wordObj, rules = {}) => {
+  const premiumEnabled = rules.premiumSquaresEnabled !== false;
+  const firstCoverOnly = rules.firstCoverOnly !== false;
+  const letterMultipliers = {
+    DL: getMultiplierValue(rules, 'multiplierDL', 2),
+    TL: getMultiplierValue(rules, 'multiplierTL', 3),
+  };
+  const wordMultipliers = {
+    DW: getMultiplierValue(rules, 'multiplierDW', 2),
+    TW: getMultiplierValue(rules, 'multiplierTW', 3),
+  };
+
   let letterSum = 0;
   let wordMultiplier = 1;
 
   wordObj.cells.forEach(({ row, col, tile }) => {
     const basePoints = Number(tile.points || 0);
-    if (tile.isNew) {
-      const bonus = BOARD_MULTIPLIERS[row][col];
-      if (bonus === 'DL') {
-        letterSum += basePoints * 2;
-      } else if (bonus === 'TL') {
-        letterSum += basePoints * 3;
-      } else {
-        letterSum += basePoints;
-        if (bonus === 'DW') wordMultiplier *= 2;
-        if (bonus === 'TW') wordMultiplier *= 3;
-      }
+    const bonusType = BOARD_MULTIPLIERS[row][col];
+    const applyPremium =
+      premiumEnabled &&
+      bonusType &&
+      (!firstCoverOnly || tile.isNew === true);
+
+    if (applyPremium && letterMultipliers[bonusType]) {
+      letterSum += basePoints * letterMultipliers[bonusType];
     } else {
       letterSum += basePoints;
+    }
+
+    if (applyPremium && wordMultipliers[bonusType]) {
+      wordMultiplier *= wordMultipliers[bonusType];
     }
   });
 
@@ -30,41 +51,54 @@ export const scoreSingleWord = (wordObj) => {
 };
 
 /**
- * Calculates total turn points across all formed words + bingo bonus if all rack tiles used.
- * Also returns the primary word label & highest-scoring single word for the WordPreviewBar and Summary stats.
+ * Scores a full turn: every formed word (main + cross-words), plus the
+ * full-rack bingo bonus. When isFirstMove is true, the word total is scaled
+ * by rules.firstMoveMultiplier (default 1 = no change).
  */
-export const calculateTurnScore = (formedWords, placementsCount, rules) => {
-  if (!formedWords || formedWords.length === 0) {
-    return {
-      totalPoints: 0,
-      primaryWord: '',
-      bestWordEntry: null,
-      bingoApplied: false,
-    };
-  }
-
-  let totalPoints = 0;
+export const calculateTurnScore = (
+  formedWords,
+  placementsCount,
+  rules,
+  isFirstMove = false
+) => {
+  let wordTotal = 0;
   let bestWordEntry = null;
 
-  formedWords.forEach((wObj) => {
-    const pts = scoreSingleWord(wObj);
-    totalPoints += pts;
-    if (!bestWordEntry || pts > bestWordEntry.points) {
-      bestWordEntry = { word: wObj.word, points: pts };
+  (formedWords || []).forEach((wordObj) => {
+    const points = scoreSingleWord(wordObj, rules);
+    wordTotal += points;
+
+    if (!bestWordEntry || points > bestWordEntry.points) {
+      bestWordEntry = {
+        word: wordObj.word,
+        points,
+        row: wordObj.cells[0]?.row ?? 0,
+        col: wordObj.cells[0]?.col ?? 0,
+        isHorizontal: wordObj.isHorizontal,
+      };
     }
   });
 
-  const rackSize = Number(rules.rackSize || 7);
-  const bingoBonus = Number(rules.bingoBonus || 50);
-  const bingoApplied = placementsCount >= rackSize;
+  const firstMoveMultiplier = getMultiplierValue(
+    rules,
+    'firstMoveMultiplier',
+    1
+  );
+  const scaledWordTotal =
+    isFirstMove && firstMoveMultiplier > 1
+      ? Math.round(wordTotal * firstMoveMultiplier)
+      : wordTotal;
 
-  if (bingoApplied) {
-    totalPoints += bingoBonus;
+  let bingoApplied = false;
+  let bingoPoints = 0;
+  if (placementsCount >= Number(rules?.rackSize || 7)) {
+    bingoApplied = true;
+    bingoPoints = Number(rules?.bingoBonus || 0);
   }
 
   return {
-    totalPoints,
-    primaryWord: formedWords[0].word,
+    totalPoints: scaledWordTotal + bingoPoints,
+    primaryWord: formedWords?.[0]?.word || '',
     bestWordEntry,
     bingoApplied,
   };

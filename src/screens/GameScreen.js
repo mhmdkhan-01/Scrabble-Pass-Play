@@ -5,7 +5,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   StatusBar,
-  ActivityIndicator,
+  Animated,
   Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,6 +17,8 @@ import WordPreviewBar from '../components/game/WordPreviewBar';
 import PassTurnModal from '../components/modals/PassTurnModal';
 import PauseGameModal from '../components/modals/PauseGameModal';
 import BlankTileModal from '../components/modals/BlankTileModal';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
+import { BOARD_SIZE } from '../constants/boardLayout';
 import { COLORS } from '../theme/colors';
 import { SPACING } from '../theme/typography';
 import { useSettings } from '../context/SettingsContext';
@@ -24,6 +26,7 @@ import { getMatchById, saveMatch } from '../database/gamesRepository';
 import {
   analyzeBoardMove,
   validateTurnSubmission,
+  isBoardEmpty,
 } from '../engine/wordValidator';
 import { calculateTurnScore } from '../engine/scoreCalculator';
 import { drawTilesFromBag, shuffleArray } from '../engine/bagManager';
@@ -32,6 +35,12 @@ import {
   getActivePlayers,
 } from '../engine/turnManager';
 import { isWordValidForLevel } from '../database/dictionaryRepository';
+import { playSound } from '../audio/soundManager';
+
+const EMPTY_BOARD = Array.from({ length: BOARD_SIZE }, () =>
+  Array(BOARD_SIZE).fill(null)
+);
+
 const GameScreen = ({ route, navigation }) => {
   const { gameId } = route.params;
   const { preferences } = useSettings();
@@ -45,8 +54,11 @@ const GameScreen = ({ route, navigation }) => {
   const [showPauseModal, setShowPauseModal] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showLoaderOverlay, setShowLoaderOverlay] = useState(true);
 
   const turnStartRef = useRef(Date.now());
+  const contentOpacity = useRef(new Animated.Value(0)).current;
+  const loaderOpacity = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     let isMounted = true;
@@ -114,7 +126,8 @@ const GameScreen = ({ route, navigation }) => {
       const scored = calculateTurnScore(
         analysis.formedWords,
         pendingPlacements.length,
-        match.rulesSnapshot
+        match.rulesSnapshot,
+        isBoardEmpty(match.board)
       );
 
       if (!isCancelled) {
@@ -132,10 +145,48 @@ const GameScreen = ({ route, navigation }) => {
     };
   }, [match, pendingPlacements]);
 
+  useEffect(() => {
+    if (!match) return;
+    Animated.parallel([
+      Animated.timing(contentOpacity, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+      Animated.timing(loaderOpacity, {
+        toValue: 0,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (finished) setShowLoaderOverlay(false);
+    });
+  }, [match, contentOpacity, loaderOpacity]);
+
   if (!match) {
     return (
-      <SafeAreaView style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+        <View style={styles.shellSpacer} />
+        <View style={styles.boardSection}>
+          <ScrabbleBoard
+            board={EMPTY_BOARD}
+            pendingPlacements={[]}
+            onCellPress={() => {}}
+          />
+        </View>
+        <View style={styles.shellSpacer} />
+        {showLoaderOverlay && (
+          <Animated.View
+            style={[StyleSheet.absoluteFill, { opacity: loaderOpacity }]}
+          >
+            <ScrabbleLoader
+              overlay
+              compact
+              subtitle="Loading game board..."
+            />
+          </Animated.View>
+        )}
       </SafeAreaView>
     );
   }
@@ -176,6 +227,7 @@ const GameScreen = ({ route, navigation }) => {
     }
 
     triggerHaptic();
+    playSound('tilePlace');
     setPendingPlacements((prev) => [
       ...prev,
       { row, col, tile: tileObj },
@@ -186,6 +238,7 @@ const GameScreen = ({ route, navigation }) => {
   const handleAssignBlankLetter = (chosenLetter) => {
     if (!blankTargetCoord) return;
     triggerHaptic();
+    playSound('tilePlace');
     const assignedTile = {
       ...blankTargetCoord.tile,
       letter: chosenLetter,
@@ -251,9 +304,31 @@ const GameScreen = ({ route, navigation }) => {
       updatedPlayers[match.currentTurnIndex].rack.length === 0 &&
       nextBag.length === 0;
     const activeCount = getActivePlayers(updatedPlayers).length;
-    const allPlayersPassedTwice = consecutivePasses >= activeCount * 2;
+    const configuredPassLimit = Number(rules.maxConsecutivePasses || 0);
+    const passThreshold =
+      configuredPassLimit > 0 ? configuredPassLimit : activeCount * 2;
+    const allPlayersPassedTwice = consecutivePasses >= passThreshold;
     const isGameOver =
       forceComplete || currentPlayerOutOfTiles || allPlayersPassedTwice;
+
+    // Optional rule: at game end, subtract each player's leftover rack points.
+    // A player who went out (empty rack, empty bag) also gains the total.
+    let finalPlayers = updatedPlayers;
+    if (isGameOver && rules.endGameRackDeduction) {
+      const rackPointsOf = (p) =>
+        (p.rack || []).reduce((s, t) => s + Number(t.points || 0), 0);
+      const totalLeftover = updatedPlayers.reduce(
+        (s, p) => s + rackPointsOf(p),
+        0
+      );
+      finalPlayers = updatedPlayers.map((p, idx) => {
+        let adjusted = p.score - rackPointsOf(p);
+        if (currentPlayerOutOfTiles && idx === match.currentTurnIndex) {
+          adjusted += totalLeftover;
+        }
+        return { ...p, score: adjusted };
+      });
+    }
 
     const updatedMatch = {
       ...match,
@@ -266,7 +341,7 @@ const GameScreen = ({ route, navigation }) => {
       consecutivePasses,
       board: nextBoard,
       bag: nextBag,
-      players: updatedPlayers,
+      players: finalPlayers,
     };
 
     await saveMatch(updatedMatch);
@@ -274,8 +349,10 @@ const GameScreen = ({ route, navigation }) => {
     setSelectedTileId(null);
 
     if (isGameOver) {
+      playSound('gameWin');
       navigation.replace('Results', { gameId: match.id });
     } else {
+      playSound('turnPass');
       navigation.replace('PassDevice', { gameId: match.id });
     }
   };
@@ -299,6 +376,7 @@ const GameScreen = ({ route, navigation }) => {
     if (!validation.isValid) {
       setIsSubmitting(false);
       triggerHaptic();
+      playSound('invalidMove');
       showToast(validation.errorTitle, validation.errorMessage);
       return;
     }
@@ -306,7 +384,8 @@ const GameScreen = ({ route, navigation }) => {
     const turnScoring = calculateTurnScore(
       validation.formedWords,
       pendingPlacements.length,
-      rules
+      rules,
+      isBoardEmpty(match.board)
     );
 
     // Lock tiles onto board
@@ -343,6 +422,7 @@ const GameScreen = ({ route, navigation }) => {
     };
 
     triggerHaptic();
+    playSound('wordSubmit');
     setIsSubmitting(false);
 
     await advanceTurnAndSave({
@@ -385,6 +465,7 @@ const GameScreen = ({ route, navigation }) => {
   // Open Exchange Tiles Screen (Slide 6)
   const handleOpenExchange = () => {
     if (rules.allowExchange === false) {
+      playSound('invalidMove');
       showToast(
         'Exchange disabled',
         'Tile exchange is turned off in these game rules.'
@@ -393,6 +474,7 @@ const GameScreen = ({ route, navigation }) => {
     }
     const minBag = rules.allowExchangeMinBag ?? 7;
     if (match.bag.length < minBag) {
+      playSound('invalidMove');
       showToast(
         'Cannot exchange tiles',
         `At least ${minBag} tiles must remain in the bag to exchange.`
@@ -408,7 +490,8 @@ const GameScreen = ({ route, navigation }) => {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
 
-      {/* Top Score Header */}
+      <Animated.View style={[styles.animatedMain, { opacity: contentOpacity }]}>
+        {/* Top Score Header */}
       <ScoreHeader
         level={match.level}
         bagCount={match.bag.length}
@@ -571,16 +654,27 @@ const GameScreen = ({ route, navigation }) => {
         onSelectLetter={handleAssignBlankLetter}
         onCancel={() => setBlankTargetCoord(null)}
       />
+      </Animated.View>
+
+      {showLoaderOverlay && (
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { opacity: loaderOpacity }]}
+        >
+          <ScrabbleLoader overlay compact subtitle="Loading game board..." />
+        </Animated.View>
+      )}
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  loadingContainer: {
+  shellSpacer: {
     flex: 1,
-    backgroundColor: COLORS.background,
-    alignItems: 'center',
-    justifyContent: 'center',
+  },
+  animatedMain: {
+    flex: 1,
+    justifyContent: 'space-between',
   },
   container: {
     flex: 1,

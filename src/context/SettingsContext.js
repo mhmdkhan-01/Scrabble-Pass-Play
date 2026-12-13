@@ -6,6 +6,7 @@ import {
   saveDevicePreferences,
 } from '../database/rulesRepository';
 import { DEFAULT_GAME_RULES } from '../constants/defaultRules';
+import { setSoundEnabled } from '../audio/soundManager';
 
 const SettingsContext = createContext(null);
 
@@ -36,6 +37,7 @@ export const SettingsProvider = ({ children }) => {
       ]);
       setRulesByLevel(storedLevelRules);
       setPreferences(storedPrefs);
+      setSoundEnabled(storedPrefs.soundEnabled);
       setIsLoaded(true);
     };
     hydrate();
@@ -68,6 +70,7 @@ export const SettingsProvider = ({ children }) => {
     const next = { ...preferences, ...partialPrefs };
     const saved = await saveDevicePreferences(next);
     setPreferences(saved);
+    setSoundEnabled(saved.soundEnabled);
   };
 
   // Compatibility: existing reference screens (Letters, How to Play, level

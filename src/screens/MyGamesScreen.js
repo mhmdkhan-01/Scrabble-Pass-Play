@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
 import { getAllMatches } from '../database/gamesRepository';
@@ -37,13 +38,18 @@ const formatMatchTimestamp = (ts) => {
 const MyGamesScreen = ({ navigation }) => {
   const [activeTab, setActiveTab] = useState('in_progress');
   const [matches, setMatches] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   useFocusEffect(
     useCallback(() => {
       let isActive = true;
       const fetchGames = async () => {
+        setIsLoading(true);
         const all = await getAllMatches();
-        if (isActive) setMatches(all);
+        if (isActive) {
+          setMatches(all);
+          setIsLoading(false);
+        }
       };
       fetchGames();
       return () => {
@@ -118,7 +124,12 @@ const MyGamesScreen = ({ navigation }) => {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {displayedList.length === 0 ? (
+        {isLoading && matches.length === 0 ? (
+          <ScrabbleLoader
+            fullScreen={false}
+            subtitle="Loading saved matches..."
+          />
+        ) : displayedList.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>
               {activeTab === 'in_progress'

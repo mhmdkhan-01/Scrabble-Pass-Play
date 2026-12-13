@@ -8,13 +8,28 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ScreenHeader from '../components/common/ScreenHeader';
+import ScrabbleLoader from '../components/common/ScrabbleLoader';
 import { COLORS } from '../theme/colors';
 import { TYPOGRAPHY, SPACING } from '../theme/typography';
 import { useSettings } from '../context/SettingsContext';
 import { getTotalTilesCount } from '../constants/defaultRules';
 
 const LettersScreen = ({ navigation }) => {
-  const { rules: activeRules } = useSettings();
+  const { rules: activeRules, isLoaded } = useSettings();
+
+  if (!isLoaded) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+        <ScreenHeader title="Letters" onBack={() => navigation.goBack()} />
+        <ScrabbleLoader
+          fullScreen={false}
+          compact
+          subtitle="Loading letter values..."
+        />
+      </SafeAreaView>
+    );
+  }
 
   const totalTiles = getTotalTilesCount(activeRules.tiles);
   const letterCount = activeRules.tiles.filter((t) => t.letter !== 'BLANK').length;

@@ -3,17 +3,27 @@ import SQLite from 'react-native-sqlite-storage';
 SQLite.enablePromise(true);
 
 let dbInstance = null;
+let dbInitPromise = null;
 
 export const getDBConnection = async () => {
   if (dbInstance) {
     return dbInstance;
   }
-  dbInstance = await SQLite.openDatabase({
-    name: 'scrabble_pass_play.db',
-    location: 'default',
-  });
-  await initDatabase(dbInstance);
-  return dbInstance;
+  if (!dbInitPromise) {
+    dbInitPromise = (async () => {
+      const db = await SQLite.openDatabase({
+        name: 'scrabble_pass_play.db',
+        location: 'default',
+      });
+      await initDatabase(db);
+      dbInstance = db;
+      return db;
+    })().catch((err) => {
+      dbInitPromise = null;
+      throw err;
+    });
+  }
+  return dbInitPromise;
 };
 
 const initDatabase = async (db) => {
@@ -60,12 +70,20 @@ const initDatabase = async (db) => {
     }
   }
   if (!hasWinnerId) {
-    await db.executeSql(`ALTER TABLE games ADD COLUMN winner_id TEXT;`);
+    try {
+      await db.executeSql(`ALTER TABLE games ADD COLUMN winner_id TEXT;`);
+    } catch {
+      // Column already exists
+    }
   }
   if (!hasConsecutivePasses) {
-    await db.executeSql(
-      `ALTER TABLE games ADD COLUMN consecutive_passes INTEGER NOT NULL DEFAULT 0;`
-    );
+    try {
+      await db.executeSql(
+        `ALTER TABLE games ADD COLUMN consecutive_passes INTEGER NOT NULL DEFAULT 0;`
+      );
+    } catch {
+      // Column already exists
+    }
   }
 
   await db.executeSql(`

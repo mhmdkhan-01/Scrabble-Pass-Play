@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -34,7 +34,10 @@ import {
   getNextActivePlayerIndex,
   getConsecutivePassThreshold,
 } from '../engine/turnManager';
-import { isWordValidForLevel } from '../database/dictionaryRepository';
+import {
+  preloadLevelDictionary,
+  isWordValidSync,
+} from '../database/dictionaryRepository';
 import { playSound } from '../audio/soundManager';
 
 const EMPTY_BOARD = Array.from({ length: BOARD_SIZE }, () =>
@@ -54,9 +57,11 @@ const GameScreen = ({ route, navigation }) => {
   const [showPauseModal, setShowPauseModal] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDictReady, setIsDictReady] = useState(false);
 
   const turnStartRef = useRef(Date.now());
   const contentOpacity = useRef(new Animated.Value(0)).current;
+  const boardCellPressRef = useRef(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -65,6 +70,9 @@ const GameScreen = ({ route, navigation }) => {
       if (isMounted && data) {
         setMatch(data);
         turnStartRef.current = Date.now();
+        preloadLevelDictionary(data.level).then(() => {
+          if (isMounted) setIsDictReady(true);
+        });
       }
     };
     load();
@@ -86,62 +94,45 @@ const GameScreen = ({ route, navigation }) => {
     }, 3200);
   };
 
-  // Live Word Preview calculation
-  const [livePreview, setLivePreview] = useState({ word: '', points: 0 });
+  const livePreview = useMemo(() => {
+    if (!match || !isDictReady || pendingPlacements.length === 0) {
+      return { word: '', points: 0 };
+    }
 
-  useEffect(() => {
-    let isCancelled = false;
+    const analysis = analyzeBoardMove(
+      match.board,
+      pendingPlacements,
+      match.rulesSnapshot
+    );
 
-    const updateLivePreview = async () => {
-      if (!match || pendingPlacements.length === 0) {
-        if (!isCancelled) setLivePreview({ word: '', points: 0 });
-        return;
+    if (!analysis.isValidGeometry || analysis.formedWords.length === 0) {
+      return { word: '', points: 0 };
+    }
+
+    for (let i = 0; i < analysis.formedWords.length; i += 1) {
+      if (!isWordValidSync(match.level, analysis.formedWords[i].word)) {
+        return { word: '', points: 0 };
       }
+    }
 
-      const analysis = analyzeBoardMove(
-        match.board,
-        pendingPlacements,
-        match.rulesSnapshot
-      );
+    const scored = calculateTurnScore(
+      analysis.formedWords,
+      pendingPlacements.length,
+      match.rulesSnapshot,
+      isBoardEmpty(match.board)
+    );
 
-      if (!analysis.isValidGeometry || analysis.formedWords.length === 0) {
-        if (!isCancelled) setLivePreview({ word: '', points: 0 });
-        return;
-      }
-
-      // Verify every formed word (main word + cross-words) against this level's dictionary
-      for (let i = 0; i < analysis.formedWords.length; i += 1) {
-        const valid = await isWordValidForLevel(
-          match.level,
-          analysis.formedWords[i].word
-        );
-        if (!valid) {
-          if (!isCancelled) setLivePreview({ word: '', points: 0 });
-          return;
-        }
-      }
-
-      const scored = calculateTurnScore(
-        analysis.formedWords,
-        pendingPlacements.length,
-        match.rulesSnapshot,
-        isBoardEmpty(match.board)
-      );
-
-      if (!isCancelled) {
-        setLivePreview({
-          word: scored.primaryWord,
-          points: scored.totalPoints,
-        });
-      }
+    return {
+      word: scored.primaryWord,
+      points: scored.totalPoints,
     };
+  }, [match, pendingPlacements, isDictReady]);
 
-    updateLivePreview();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [match, pendingPlacements]);
+  const handleBoardCellPressStable = useCallback((row, col, isPending) => {
+    if (boardCellPressRef.current) {
+      boardCellPressRef.current(row, col, isPending);
+    }
+  }, []);
 
   useEffect(() => {
     if (!match) return;
@@ -181,7 +172,6 @@ const GameScreen = ({ route, navigation }) => {
     setSelectedTileId((prev) => (prev === tile.id ? null : tile.id));
   };
 
-  // Place selected tile on an empty board square, or recall a pending board tile
   const handleBoardCellPress = (row, col, isPending) => {
     setFeedbackBanner(null);
 
@@ -213,6 +203,7 @@ const GameScreen = ({ route, navigation }) => {
     ]);
     setSelectedTileId(null);
   };
+  boardCellPressRef.current = handleBoardCellPress;
 
   const handleAssignBlankLetter = (chosenLetter) => {
     if (!blankTargetCoord) return;
@@ -496,7 +487,7 @@ const GameScreen = ({ route, navigation }) => {
         <ScrabbleBoard
           board={match.board}
           pendingPlacements={pendingPlacements}
-          onCellPress={handleBoardCellPress}
+          onCellPress={handleBoardCellPressStable}
         />
       </View>
 

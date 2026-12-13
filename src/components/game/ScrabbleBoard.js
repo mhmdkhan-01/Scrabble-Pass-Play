@@ -1,14 +1,8 @@
-import React from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  useWindowDimensions,
-} from 'react-native';
+import React, { useMemo } from 'react';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import { BOARD_SIZE, BOARD_MULTIPLIERS } from '../../constants/boardLayout';
-import { COLORS } from '../../theme/colors';
 import { SPACING } from '../../theme/typography';
+import BoardCell from './BoardCell';
 
 const ScrabbleBoard = ({ board, pendingPlacements, onCellPress }) => {
   const { width } = useWindowDimensions();
@@ -21,27 +15,13 @@ const ScrabbleBoard = ({ board, pendingPlacements, onCellPress }) => {
   const cellSize =
     (innerGridWidth - cellGap * (BOARD_SIZE - 1)) / BOARD_SIZE;
 
-  const getPendingTile = (row, col) => {
-    const found = pendingPlacements.find(
-      (p) => p.row === row && p.col === col
-    );
-    return found ? found.tile : null;
-  };
-
-  const getMultiplierStyle = (mult) => {
-    switch (mult) {
-      case 'TW':
-        return { bg: COLORS.tw, textColor: COLORS.white };
-      case 'DW':
-        return { bg: COLORS.dw, textColor: COLORS.textPrimary };
-      case 'TL':
-        return { bg: COLORS.tl, textColor: COLORS.textPrimary };
-      case 'DL':
-        return { bg: COLORS.dl, textColor: COLORS.textPrimary };
-      default:
-        return { bg: COLORS.wood, textColor: COLORS.textPrimary };
-    }
-  };
+  const pendingMap = useMemo(() => {
+    const map = {};
+    (pendingPlacements || []).forEach((p) => {
+      map[`${p.row}-${p.col}`] = p.tile;
+    });
+    return map;
+  }, [pendingPlacements]);
 
   return (
     <View
@@ -58,76 +38,23 @@ const ScrabbleBoard = ({ board, pendingPlacements, onCellPress }) => {
           <View key={rowIdx} style={[styles.row, { gap: cellGap }]}>
             {Array.from({ length: BOARD_SIZE }).map((__, colIdx) => {
               const lockedTile = board[rowIdx][colIdx];
-              const pendingTile = getPendingTile(rowIdx, colIdx);
+              const pendingTile = pendingMap[`${rowIdx}-${colIdx}`];
               const activeTile = pendingTile || lockedTile;
               const isPending = Boolean(pendingTile);
 
-              if (activeTile) {
-                return (
-                  <TouchableOpacity
-                    key={colIdx}
-                    activeOpacity={isPending ? 0.7 : 1}
-                    onPress={() => onCellPress(rowIdx, colIdx, isPending)}
-                    style={[
-                      styles.placedTileCell,
-                      {
-                        width: cellSize,
-                        height: cellSize,
-                      },
-                      isPending && styles.pendingTileCell,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.tileLetter,
-                        { fontSize: Math.max(10, cellSize * 0.56) },
-                      ]}
-                    >
-                      {activeTile.letter}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.tilePoints,
-                        { fontSize: Math.max(6, cellSize * 0.28) },
-                      ]}
-                    >
-                      {activeTile.points}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              }
-
-              const mult = BOARD_MULTIPLIERS[rowIdx][colIdx];
-              const { bg, textColor } = getMultiplierStyle(mult);
-
               return (
-                <TouchableOpacity
+                <BoardCell
                   key={colIdx}
-                  activeOpacity={0.75}
-                  onPress={() => onCellPress(rowIdx, colIdx, false)}
-                  style={[
-                    styles.emptyCell,
-                    {
-                      width: cellSize,
-                      height: cellSize,
-                      backgroundColor: bg,
-                    },
-                  ]}
-                >
-                  {mult ? (
-                    <Text
-                      style={[
-                        styles.multText,
-                        {
-                          color: textColor,
-                          fontSize: Math.max(6.5, cellSize * 0.34),
-                        },
-                      ]}
-                    >
-                      {mult}
-                    </Text>
-                  ) : null}
-                </TouchableOpacity>
+                  row={rowIdx}
+                  col={colIdx}
+                  letter={activeTile ? activeTile.letter : ''}
+                  points={activeTile ? activeTile.points : 0}
+                  isPending={isPending}
+                  isBlank={Boolean(activeTile?.isBlank)}
+                  multiplier={BOARD_MULTIPLIERS[rowIdx][colIdx]}
+                  cellSize={cellSize}
+                  onPressCell={onCellPress}
+                />
               );
             })}
           </View>
@@ -148,40 +75,6 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: 'row',
-  },
-  emptyCell: {
-    borderRadius: 2.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  multText: {
-    fontWeight: '800',
-    letterSpacing: -0.3,
-  },
-  placedTileCell: {
-    backgroundColor: COLORS.tile,
-    borderRadius: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 0.8,
-    borderColor: '#D6C4A3',
-  },
-  pendingTileCell: {
-    borderWidth: 1.6,
-    borderColor: COLORS.primary,
-    backgroundColor: '#FFF7E6',
-  },
-  tileLetter: {
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    lineHeight: undefined,
-  },
-  tilePoints: {
-    position: 'absolute',
-    bottom: 1,
-    right: 2,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
   },
 });
 

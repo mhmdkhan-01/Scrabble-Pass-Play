@@ -3,6 +3,8 @@ import RNFS from 'react-native-fs';
 import { getDBConnection } from './db';
 
 const bundledWordsByLevel = new Map();
+const levelWordCache = new Map();
+const levelWordCachePromises = new Map();
 
 const loadBundledWordsForLevel = (level) => {
   if (!bundledWordsByLevel.has(level)) {
@@ -28,6 +30,57 @@ const loadBundledWordsForLevel = (level) => {
     );
   }
   return bundledWordsByLevel.get(level);
+};
+
+export const preloadLevelDictionary = async (level) => {
+  if (levelWordCache.has(level)) {
+    return levelWordCache.get(level);
+  }
+  if (levelWordCachePromises.has(level)) {
+    return levelWordCachePromises.get(level);
+  }
+
+  const loadPromise = (async () => {
+    try {
+      const db = await getDBConnection();
+      const [metaRes] = await db.executeSql(
+        'SELECT word_count FROM dictionary_meta WHERE level = ?;',
+        [level]
+      );
+
+      if (metaRes.rows.length === 0 || metaRes.rows.item(0).word_count === 0) {
+        const bundledWords = await loadBundledWordsForLevel(level);
+        if (bundledWords) {
+          levelWordCache.set(level, bundledWords);
+        }
+        return bundledWords;
+      }
+
+      const [wordsRes] = await db.executeSql(
+        'SELECT word FROM level_dictionaries WHERE level = ?;',
+        [level]
+      );
+      const wordSet = new Set();
+      for (let i = 0; i < wordsRes.rows.length; i += 1) {
+        wordSet.add(wordsRes.rows.item(i).word);
+      }
+      levelWordCache.set(level, wordSet);
+      return wordSet;
+    } finally {
+      levelWordCachePromises.delete(level);
+    }
+  })();
+
+  levelWordCachePromises.set(level, loadPromise);
+  return loadPromise;
+};
+
+export const isWordValidSync = (level, word) => {
+  const normalized = (word || '').trim().toUpperCase();
+  if (!/^[A-Z]{2,15}$/.test(normalized)) return false;
+  const cachedSet = levelWordCache.get(level);
+  if (!cachedSet) return true;
+  return cachedSet.has(normalized);
 };
 
 export const importLevelDictionary = async (level, fileName, rawTextContent) => {
@@ -65,6 +118,9 @@ export const importLevelDictionary = async (level, fileName, rawTextContent) => 
     );
   });
 
+  levelWordCache.set(level, new Set(words));
+  levelWordCachePromises.delete(level);
+
   return { level, fileName, wordCount: words.length };
 };
 
@@ -79,24 +135,10 @@ export const getDictionaryMetaForLevel = async (level) => {
 };
 
 export const isWordValidForLevel = async (level, word) => {
-  const db = await getDBConnection();
-  const normalized = word.trim().toUpperCase();
+  const normalized = (word || '').trim().toUpperCase();
+  if (!/^[A-Z]{2,15}$/.test(normalized)) return false;
 
-  // Check if a custom dictionary has been uploaded for this level
-  const [metaRes] = await db.executeSql(
-    'SELECT word_count FROM dictionary_meta WHERE level = ?;',
-    [level]
-  );
-
-  if (metaRes.rows.length === 0 || metaRes.rows.item(0).word_count === 0) {
-    const bundledWords = await loadBundledWordsForLevel(level);
-    if (!bundledWords) return /^[A-Z]{2,15}$/.test(normalized);
-    return bundledWords.has(normalized);
-  }
-
-  const [wordRes] = await db.executeSql(
-    'SELECT 1 FROM level_dictionaries WHERE level = ? AND word = ? LIMIT 1;',
-    [level, normalized]
-  );
-  return wordRes.rows.length > 0;
+  const wordSet = await preloadLevelDictionary(level);
+  if (!wordSet) return true;
+  return wordSet.has(normalized);
 };

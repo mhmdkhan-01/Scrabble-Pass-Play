@@ -11,6 +11,7 @@ const mapRowToGame = (row) => ({
   durationSeconds: row.duration_seconds,
   totalTurns: row.total_turns,
   wordsPlayed: row.words_played,
+  consecutivePasses: Number(row.consecutive_passes || 0),
   winnerId: row.winner_id || null,
   board: JSON.parse(row.board_json),
   bag: JSON.parse(row.bag_json),
@@ -26,9 +27,10 @@ export const saveMatch = async (match) => {
   await db.executeSql(
     `INSERT OR REPLACE INTO games (
       id, status, level, player_count, current_round, current_turn_index,
-      time_limit_minutes, duration_seconds, total_turns, words_played, winner_id,
+      time_limit_minutes, duration_seconds, total_turns, words_played,
+      consecutive_passes, winner_id,
       board_json, bag_json, players_json, rules_snapshot_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     [
       match.id,
       match.status,
@@ -40,6 +42,7 @@ export const saveMatch = async (match) => {
       match.durationSeconds || 0,
       match.totalTurns || 0,
       match.wordsPlayed || 0,
+      match.consecutivePasses || 0,
       match.winnerId || null,
       JSON.stringify(match.board),
       JSON.stringify(match.bag),

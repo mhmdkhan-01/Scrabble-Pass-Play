@@ -32,7 +32,7 @@ import { calculateTurnScore } from '../engine/scoreCalculator';
 import { drawTilesFromBag, shuffleArray } from '../engine/bagManager';
 import {
   getNextActivePlayerIndex,
-  getActivePlayers,
+  getConsecutivePassThreshold,
 } from '../engine/turnManager';
 import { isWordValidForLevel } from '../database/dictionaryRepository';
 import { playSound } from '../audio/soundManager';
@@ -282,10 +282,7 @@ const GameScreen = ({ route, navigation }) => {
     const currentPlayerOutOfTiles =
       updatedPlayers[match.currentTurnIndex].rack.length === 0 &&
       nextBag.length === 0;
-    const activeCount = getActivePlayers(updatedPlayers).length;
-    const configuredPassLimit = Number(rules.maxConsecutivePasses || 0);
-    const passThreshold =
-      configuredPassLimit > 0 ? configuredPassLimit : activeCount * 2;
+    const passThreshold = getConsecutivePassThreshold(updatedPlayers, rules);
     const allPlayersPassedTwice = consecutivePasses >= passThreshold;
     const isGameOver =
       forceComplete || currentPlayerOutOfTiles || allPlayersPassedTwice;

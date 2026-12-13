@@ -36,6 +36,7 @@ const initDatabase = async (db) => {
       duration_seconds INTEGER NOT NULL DEFAULT 0,
       total_turns INTEGER NOT NULL DEFAULT 0,
       words_played INTEGER NOT NULL DEFAULT 0,
+      consecutive_passes INTEGER NOT NULL DEFAULT 0,
       winner_id TEXT,
       board_json TEXT NOT NULL,
       bag_json TEXT NOT NULL,
@@ -46,16 +47,25 @@ const initDatabase = async (db) => {
     );
   `);
 
-  // Migration: add winner_id column to databases created before this column existed
+  // Migration: add winner_id & consecutive_passes columns to older databases
   const [cols] = await db.executeSql(`PRAGMA table_info(games);`);
   let hasWinnerId = false;
+  let hasConsecutivePasses = false;
   for (let i = 0; i < cols.rows.length; i += 1) {
-    if (cols.rows.item(i).name === 'winner_id') {
+    const colName = cols.rows.item(i).name;
+    if (colName === 'winner_id') {
       hasWinnerId = true;
+    } else if (colName === 'consecutive_passes') {
+      hasConsecutivePasses = true;
     }
   }
   if (!hasWinnerId) {
     await db.executeSql(`ALTER TABLE games ADD COLUMN winner_id TEXT;`);
+  }
+  if (!hasConsecutivePasses) {
+    await db.executeSql(
+      `ALTER TABLE games ADD COLUMN consecutive_passes INTEGER NOT NULL DEFAULT 0;`
+    );
   }
 
   await db.executeSql(`

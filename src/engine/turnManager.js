@@ -34,3 +34,16 @@ export const getSoleSurvivor = (players) => {
   const active = getActivePlayers(players);
   return active.length === 1 ? active[0] : null;
 };
+
+/**
+ * Official Scrabble pass limit:
+ * - If rules.maxConsecutivePasses > 0, end after that many consecutive passes.
+ * - On Auto (0), end after two full rounds of passes (activePlayers * 2:
+ *   4 for 2 players, 8 for 4 players).
+ */
+export const getConsecutivePassThreshold = (players, rules = {}) => {
+  const configuredLimit = Number(rules?.maxConsecutivePasses || 0);
+  if (configuredLimit > 0) return configuredLimit;
+  const activeCount = getActivePlayers(players).length;
+  return Math.max(2, activeCount * 2);
+};

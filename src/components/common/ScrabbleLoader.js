@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
+import { View, Text, StyleSheet, Animated, Easing, Modal } from 'react-native';
 import { COLORS } from '../../theme/colors';
 import { SPACING } from '../../theme/typography';
 
@@ -36,6 +36,7 @@ const ScrabbleLoader = ({
   fullScreen = true,
   compact = false,
   overlay = false,
+  visible = true,
 }) => {
   const animValues = useRef(
     LOADING_TILES.map(() => new Animated.Value(0))
@@ -105,7 +106,7 @@ const ScrabbleLoader = ({
     ? styles.fullScreenContainer
     : styles.inlineContainer;
 
-  return (
+  const content = (
     <View style={containerStyle}>
       <View style={[styles.boardCard, compact && styles.boardCardCompact]}>
         {!compact && renderStrip(TOP_STRIP)}
@@ -168,12 +169,33 @@ const ScrabbleLoader = ({
       </View>
 
       {subtitle ? (
-        <Text style={[styles.subtitle, compact && styles.subtitleCompact]}>
+        <Text
+          style={[
+            styles.subtitle,
+            compact && styles.subtitleCompact,
+            overlay && styles.subtitleOverlay,
+          ]}
+        >
           {subtitle}
         </Text>
       ) : null}
     </View>
   );
+
+  if (overlay) {
+    return (
+      <Modal
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        visible={visible}
+      >
+        {content}
+      </Modal>
+    );
+  }
+
+  return content;
 };
 
 const styles = StyleSheet.create({
@@ -191,11 +213,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
   },
   overlayContainer: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(255, 253, 247, 0.88)',
+    flex: 1,
+    backgroundColor: COLORS.overlay,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 50,
     paddingHorizontal: SPACING.xl,
   },
   boardCard: {
@@ -287,6 +308,9 @@ const styles = StyleSheet.create({
   subtitleCompact: {
     marginTop: SPACING.sm,
     fontSize: 12.5,
+  },
+  subtitleOverlay: {
+    color: COLORS.white,
   },
 });
 

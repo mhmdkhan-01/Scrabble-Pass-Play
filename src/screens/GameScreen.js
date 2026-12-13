@@ -54,11 +54,9 @@ const GameScreen = ({ route, navigation }) => {
   const [showPauseModal, setShowPauseModal] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showLoaderOverlay, setShowLoaderOverlay] = useState(true);
 
   const turnStartRef = useRef(Date.now());
   const contentOpacity = useRef(new Animated.Value(0)).current;
-  const loaderOpacity = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     let isMounted = true;
@@ -147,21 +145,12 @@ const GameScreen = ({ route, navigation }) => {
 
   useEffect(() => {
     if (!match) return;
-    Animated.parallel([
-      Animated.timing(contentOpacity, {
-        toValue: 1,
-        duration: 220,
-        useNativeDriver: true,
-      }),
-      Animated.timing(loaderOpacity, {
-        toValue: 0,
-        duration: 220,
-        useNativeDriver: true,
-      }),
-    ]).start(({ finished }) => {
-      if (finished) setShowLoaderOverlay(false);
-    });
-  }, [match, contentOpacity, loaderOpacity]);
+    Animated.timing(contentOpacity, {
+      toValue: 1,
+      duration: 220,
+      useNativeDriver: true,
+    }).start();
+  }, [match, contentOpacity]);
 
   if (!match) {
     return (
@@ -176,17 +165,7 @@ const GameScreen = ({ route, navigation }) => {
           />
         </View>
         <View style={styles.shellSpacer} />
-        {showLoaderOverlay && (
-          <Animated.View
-            style={[StyleSheet.absoluteFill, { opacity: loaderOpacity }]}
-          >
-            <ScrabbleLoader
-              overlay
-              compact
-              subtitle="Loading game board..."
-            />
-          </Animated.View>
-        )}
+        <ScrabbleLoader overlay compact visible />
       </SafeAreaView>
     );
   }
@@ -655,15 +634,6 @@ const GameScreen = ({ route, navigation }) => {
         onCancel={() => setBlankTargetCoord(null)}
       />
       </Animated.View>
-
-      {showLoaderOverlay && (
-        <Animated.View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { opacity: loaderOpacity }]}
-        >
-          <ScrabbleLoader overlay compact subtitle="Loading game board..." />
-        </Animated.View>
-      )}
     </SafeAreaView>
   );
 };

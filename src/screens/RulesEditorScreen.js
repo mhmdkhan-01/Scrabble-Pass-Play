@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   StatusBar,
   Alert,
   TextInput,
+  Animated,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -74,6 +75,8 @@ const RulesEditorScreen = ({ route, navigation }) => {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
+  const [isSwitchingView, setIsSwitchingView] = useState(false);
+  const tabOpacity = useRef(new Animated.Value(1)).current;
 
   // Dictionary tab state
   const [dictMeta, setDictMeta] = useState(null);
@@ -97,10 +100,36 @@ const RulesEditorScreen = ({ route, navigation }) => {
     };
   }, [selectedLevel]);
 
+  const triggerViewTransition = (updateFn) => {
+    setIsSwitchingView(true);
+    requestAnimationFrame(() => {
+      updateFn();
+      tabOpacity.setValue(0.85);
+      Animated.timing(tabOpacity, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }).start();
+      setTimeout(() => {
+        setIsSwitchingView(false);
+      }, 150);
+    });
+  };
+
   const handleSelectLevel = (lvl) => {
-    setSelectedLevel(lvl);
-    setDraftRules(JSON.parse(JSON.stringify(getRulesForLevel(lvl))));
-    setCheckResult(null);
+    if (lvl === selectedLevel) return;
+    triggerViewTransition(() => {
+      setSelectedLevel(lvl);
+      setDraftRules(JSON.parse(JSON.stringify(getRulesForLevel(lvl))));
+      setCheckResult(null);
+    });
+  };
+
+  const handleSelectTab = (tab) => {
+    if (tab === activeTab) return;
+    triggerViewTransition(() => {
+      setActiveTab(tab);
+    });
   };
 
   const totalBagTiles = getTotalTilesCount(draftRules.tiles);
@@ -991,7 +1020,7 @@ const RulesEditorScreen = ({ route, navigation }) => {
               key={tab}
               style={styles.sectionTabItem}
               activeOpacity={0.75}
-              onPress={() => setActiveTab(tab)}
+              onPress={() => handleSelectTab(tab)}
             >
               <Text
                 style={[
@@ -1039,10 +1068,12 @@ const RulesEditorScreen = ({ route, navigation }) => {
           </View>
         )}
 
-        {activeTab === 'Start' && renderStartTab()}
-        {activeTab === 'Letters' && renderLettersTab()}
-        {activeTab === 'Rules' && renderRulesTab()}
-        {activeTab === 'Dictionary' && renderDictionaryTab()}
+        <Animated.View style={{ opacity: tabOpacity }}>
+          {activeTab === 'Start' && renderStartTab()}
+          {activeTab === 'Letters' && renderLettersTab()}
+          {activeTab === 'Rules' && renderRulesTab()}
+          {activeTab === 'Dictionary' && renderDictionaryTab()}
+        </Animated.View>
       </ScrollView>
 
       {/* Fixed Save Footer */}
@@ -1058,8 +1089,14 @@ const RulesEditorScreen = ({ route, navigation }) => {
         </TouchableOpacity>
       </View>
 
-      {(isSaving || isResetting) && (
-        <ScrabbleLoader overlay compact subtitle="Saving rules..." />
+      {(isSaving || isResetting || isSwitchingView) && (
+        <ScrabbleLoader
+          overlay
+          compact
+          subtitle={
+            isSaving || isResetting ? 'Saving rules...' : undefined
+          }
+        />
       )}
     </SafeAreaView>
   );

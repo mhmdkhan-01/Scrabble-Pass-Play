@@ -32,7 +32,6 @@ const SettingsScreen = ({navigation}) => {
 
   const [selectedLevel, setSelectedLevel] = useState(levels[0]);
   const [dictMeta, setDictMeta] = useState(null);
-  const [isLoadingMeta, setIsLoadingMeta] = useState(true);
   const [isImportingDict, setIsImportingDict] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [checkWordText, setCheckWordText] = useState('');
@@ -42,11 +41,9 @@ const SettingsScreen = ({navigation}) => {
   useEffect(() => {
     let isMounted = true;
     const loadMeta = async () => {
-      setIsLoadingMeta(true);
       const meta = await getDictionaryMetaForLevel(selectedLevel);
       if (isMounted) {
         setDictMeta(meta);
-        setIsLoadingMeta(false);
       }
     };
     loadMeta();
@@ -118,7 +115,7 @@ const SettingsScreen = ({navigation}) => {
     <SafeAreaView style={styles.container} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
 
-      {!isLoaded || isLoadingMeta ? (
+      {!isLoaded ? (
         <ScrabbleLoader
           fullScreen={false}
           compact
